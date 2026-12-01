@@ -3,8 +3,17 @@ import {
   KNOWLEDGE_CATEGORIES,
   type DecisionOptionAnalysis,
   type KnowledgeCategory,
+  type KnowledgeConversationTurn,
+  type SearchAnswerSource,
   type SearchCitation,
 } from '../src/types/mindgrove.ts';
+import {
+  buildVerifiedCitations,
+  type RankedDeadlineMatch,
+  type RankedMemoryMatch,
+  type RankedNodeMatch,
+  type RankedTaskMatch,
+} from './knowledgeSearch.ts';
 import {
   analyzeDecisionLocally,
   analyzeLocally,
@@ -118,7 +127,7 @@ export async function analyzeAndExtractMemory(input: {
     '   - Include the exact supporting `contextQuote` from the content.',
     '   - If a date is relative or vague (e.g. "next Friday", "end of month", "soon"), set `isAmbiguous: true`, explain in `ambiguityNote`, and provide best ISO estimate or empty string if unknown.',
     '   - Never invent people, dates, or deadlines not grounded in the input.',
-    input.textContent ? `\n--- INPUT CONTENT ---\n${input.textContent.slice(0, 32000)}` : '',
+    input.textContent ? `\n--- INPUT CONTENT ---\n${input.textContent.slice(0, 48000)}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -218,7 +227,7 @@ export async function analyzeAndExtractMemory(input: {
     title: (input.explicitTitle?.trim() || parsed.title || input.sourceLabel).trim().slice(0, 140),
     category: input.overrideCategory || normalizeCategory(parsed.category),
     summary: (parsed.summary || 'Extracted knowledge memory.').trim().slice(0, 1200),
-    extractedText: (parsed.extractedText || input.textContent || '').trim().slice(0, 40000),
+    extractedText: (parsed.extractedText || input.textContent || '').trim().slice(0, 240000),
     topics: Array.isArray(parsed.topics)
       ? parsed.topics.map((t) => String(t).trim()).filter(Boolean).slice(0, 8)
       : [],
@@ -267,102 +276,235 @@ export async function embedText(text: string): Promise<number[]> {
 
 export async function answerKnowledgeQuery(
   query: string,
-  candidates: Array<{ memory: StoredMemoryRecord; score: number }>
+  candidates: RankedMemoryMatch[],
+  extras?: {
+    nodes?: RankedNodeMatch[];
+    tasks?: RankedTaskMatch[];
+    deadlines?: RankedDeadlineMatch[];
+    graphNotes?: string[];
+    conversationHistory?: KnowledgeConversationTurn[];
+    isFollowUp?: boolean;
+    workspaceHasData?: boolean;
+  }
 ): Promise<{
   answer: string;
   found: boolean;
+  answerSource: SearchAnswerSource;
+  generalKnowledgeNote?: string;
+  usedGemini: boolean;
   citations: SearchCitation[];
 }> {
-  if (!candidates.length) {
+  const nodes = extras?.nodes || [];
+  const tasks = extras?.tasks || [];
+  const deadlines = extras?.deadlines || [];
+  const graphNotes = extras?.graphNotes || [];
+  const conversationHistory = extras?.conversationHistory || [];
+
+  if (!isGeminiConfigured()) {
+    const localRes = answerKnowledgeQueryLocally(query, candidates, extras);
     return {
-      answer:
-        "I couldn't find any stored memories in your Mindgrove workspace relevant to that question yet. Try ingesting a document, note, or link first.",
-      found: false,
-      citations: [],
+      ...localRes,
+      usedGemini: false,
     };
   }
 
-  if (!isGeminiConfigured()) {
-    return answerKnowledgeQueryLocally(query, candidates);
-  }
-
   const ai = getAiClient();
-  const contextPayload = candidates.map(({ memory, score }) => ({
-    memoryId: memory.id,
-    title: memory.title,
-    category: memory.category,
-    sourceLabel: memory.sourceLabel,
-    createdAt: memory.createdAt,
+  const memoryPayload = candidates.map(
+    ({
+      memory,
+      score,
+      matchedPageNumber,
+      matchedSectionHeading,
+      matchedExcerpt,
+      viaConnectionReason,
+    }) => ({
+      sourceId: memory.id,
+      sourceKind: 'memory',
+      title: memory.title,
+      category: memory.category,
+      sourceFilename: memory.sourceLabel,
+      pageNumber: matchedPageNumber ?? null,
+      sectionHeading: matchedSectionHeading || '',
+      createdAt: memory.createdAt,
+      similarityScore: Number(score.toFixed(3)),
+      viaConnection: viaConnectionReason || undefined,
+      topics: memory.topics,
+      people: memory.people,
+      summary: memory.documentIntelligence?.overview || memory.summary,
+      keyTakeaways: memory.documentIntelligence?.keyTakeaways?.slice(0, 6) || [],
+      matchedPassage:
+        matchedExcerpt ||
+        memory.documentIntelligence?.detailedSummary?.slice(0, 1800) ||
+        memory.rawContent.slice(0, 2400),
+    })
+  );
+
+  const nodePayload = nodes.map(({ node, score, connectionReason }) => ({
+    sourceId: node.id,
+    sourceKind: 'node',
+    title: node.title,
+    category: node.category,
+    tags: node.tags,
+    sourceLabel: node.sourceLabel,
+    summary: node.summary,
+    viaConnection: connectionReason || undefined,
     similarityScore: Number(score.toFixed(3)),
-    topics: memory.topics,
-    people: memory.people,
-    summary: memory.summary,
-    excerpt: memory.rawContent.slice(0, 2600),
   }));
+
+  const taskPayload = tasks.map(({ task }) => ({
+    taskId: task.id,
+    title: task.title,
+    description: task.description,
+    status: task.completed ? 'completed' : 'open',
+    priority: task.priority,
+    dueDate: task.dueDate,
+    linkedSource: task.sourceLabel || null,
+  }));
+
+  const deadlinePayload = deadlines.map(({ deadline }) => ({
+    deadlineId: deadline.id,
+    title: deadline.title,
+    dueDate: deadline.dueDate,
+    rawDateText: deadline.rawDateText,
+    sourceTitle: deadline.sourceTitle,
+    contextQuote: deadline.contextQuote,
+  }));
+
+  const hasPersonalCandidates =
+    memoryPayload.length > 0 ||
+    nodePayload.length > 0 ||
+    taskPayload.length > 0 ||
+    deadlinePayload.length > 0;
+
+  const historyPayload = conversationHistory.slice(-10).map((turn) => ({
+    role: turn.role,
+    content: turn.content.slice(0, 1200),
+  }));
+
+  const userTurnPrompt = JSON.stringify(
+    {
+      currentQuestion: query,
+      conversationHistory: historyPayload,
+      retrievedPersonalKnowledge: hasPersonalCandidates
+        ? {
+            memoriesAndDocuments: memoryPayload,
+            knowledgeNodes: nodePayload,
+            graphConnections: graphNotes,
+            tasks: taskPayload,
+            pendingDeadlines: deadlinePayload,
+          }
+        : null,
+    },
+    null,
+    2
+  );
 
   const response = await withTimeout(
     ai.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: `User question: "${query}"\n\nRetrieved memories:\n${JSON.stringify(contextPayload, null, 2)}`,
-    config: {
-      systemInstruction:
-        'You are Mindgrove Semantic RAG Assistant. Answer ONLY using the provided Retrieved memories. ' +
-        'Every claim must be supported by the cited memoryId(s). ' +
-        'If the retrieved memories do NOT contain enough information to answer the question reliably, set found=false and clearly explain what was not found—NEVER fabricate or guess facts.',
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          found: { type: Type.BOOLEAN },
-          answer: { type: Type.STRING },
-          citations: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                memoryId: { type: Type.STRING },
-                excerpt: { type: Type.STRING },
+      contents: userTurnPrompt,
+      config: {
+        systemInstruction:
+          'You are Mindgrove Knowledge Explorer, an intelligent personal knowledge assistant supporting multi-turn conversation. ' +
+          '1) Use `conversationHistory` to resolve follow-up questions, pronouns ("it", "its", "the second one", "explain that further"), and multi-step reasoning naturally. ' +
+          '2) Examine `retrievedPersonalKnowledge` carefully. If stored memories, document chunks, knowledge nodes, or tasks contain relevant information that answers the question, ground your response in them, clearly cite document titles/filenames/pageNumber/sectionHeading when relevant, and return only matching sourceIds in `citations`. ' +
+          '3) Set `answerSource` accurately:\n' +
+          '   - "personal": answered directly from the user\'s stored Mindgrove knowledge.\n' +
+          '   - "hybrid": combines stored Mindgrove knowledge with helpful general explanation.\n' +
+          '   - "general": `retrievedPersonalKnowledge` is null or does NOT contain information relevant to the question, so you are answering cleanly using general AI knowledge.\n' +
+          '4) CRITICAL CITATION RULE: NEVER invent or fabricate citations. If `answerSource` is "general", `citations` MUST be an empty array `[]`, and set `generalKnowledgeNote` to explain clearly that no matching sources were found in the user\'s Mindgrove workspace so this answer comes from general AI knowledge. ' +
+          '5) Write clear, natural, well-structured answers without ugly raw markdown asterisks (`**`). Use clean paragraphs and concise bullet lines starting with `•` when helpful.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            answerSource: { type: Type.STRING },
+            foundInPersonalKnowledge: { type: Type.BOOLEAN },
+            generalKnowledgeNote: { type: Type.STRING },
+            answer: { type: Type.STRING },
+            citations: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  sourceId: { type: Type.STRING },
+                  sourceKind: { type: Type.STRING },
+                  excerpt: { type: Type.STRING },
+                },
+                required: ['sourceId', 'excerpt'],
               },
-              required: ['memoryId', 'excerpt'],
             },
           },
+          required: ['answerSource', 'foundInPersonalKnowledge', 'answer', 'citations'],
         },
-        required: ['found', 'answer', 'citations'],
       },
-    },
-  }),
+    }),
     'Gemini knowledge query'
   );
 
   const parsed = JSON.parse((response.text ?? '{}').trim()) as {
-    found?: boolean;
+    answerSource?: string;
+    foundInPersonalKnowledge?: boolean;
+    generalKnowledgeNote?: string;
     answer?: string;
-    citations?: Array<{ memoryId?: string; excerpt?: string }>;
+    citations?: Array<{ sourceId?: string; memoryId?: string; sourceKind?: string; excerpt?: string }>;
   };
 
-  const memoryLookup = new Map(candidates.map((c) => [c.memory.id, c]));
-  const citations: SearchCitation[] = [];
-  for (const item of parsed.citations || []) {
-    const match = item.memoryId ? memoryLookup.get(item.memoryId) : undefined;
-    if (match) {
-      citations.push({
-        memoryId: match.memory.id,
-        title: match.memory.title,
-        category: match.memory.category,
-        sourceLabel: match.memory.sourceLabel,
-        relevanceScore: Math.round(match.score * 100),
-        excerpt: String(item.excerpt || match.memory.summary).slice(0, 280),
+  let answerSource: SearchAnswerSource =
+    parsed.answerSource === 'personal' ||
+    parsed.answerSource === 'hybrid' ||
+    parsed.answerSource === 'general'
+      ? parsed.answerSource
+      : parsed.foundInPersonalKnowledge && hasPersonalCandidates
+        ? 'personal'
+        : 'general';
+
+  const verifiedCitations =
+    answerSource === 'general'
+      ? []
+      : buildVerifiedCitations({
+          memories: candidates,
+          nodes,
+          requestedCitations: parsed.citations,
+        });
+
+  if ((answerSource === 'personal' || answerSource === 'hybrid') && !verifiedCitations.length && !taskPayload.length && !deadlinePayload.length) {
+    if (hasPersonalCandidates && parsed.foundInPersonalKnowledge) {
+      // Only attach top candidate if Gemini explicitly flagged personal grounding
+      const fallbackCite = buildVerifiedCitations({
+        memories: candidates.slice(0, 2),
+        nodes: nodes.slice(0, 1),
+        requestedCitations: candidates.slice(0, 2).map((c) => ({
+          sourceId: c.memory.id,
+          excerpt: c.matchedExcerpt || c.memory.summary,
+        })),
       });
+      verifiedCitations.push(...fallbackCite);
+    } else if (!taskPayload.length && !deadlinePayload.length) {
+      answerSource = 'general';
     }
   }
 
+  const foundInPersonal = answerSource === 'personal' || answerSource === 'hybrid';
+  const cleanNote =
+    answerSource === 'general'
+      ? (parsed.generalKnowledgeNote ||
+          'No matching notes, documents, or knowledge nodes were found in your Mindgrove workspace, so this response is from general AI knowledge.').trim()
+      : answerSource === 'hybrid'
+        ? (parsed.generalKnowledgeNote ||
+            'Combines your stored Mindgrove sources with general AI explanation.').trim()
+        : undefined;
+
   return {
-    found: Boolean(parsed.found),
+    found: foundInPersonal,
+    answerSource,
+    generalKnowledgeNote: cleanNote,
+    usedGemini: true,
     answer: (
       parsed.answer ||
-      "I couldn't find a grounded answer to that question in your stored memories."
+      "I couldn't generate a complete answer for that question. Please try rephrasing."
     ).trim(),
-    citations,
+    citations: verifiedCitations,
   };
 }
 

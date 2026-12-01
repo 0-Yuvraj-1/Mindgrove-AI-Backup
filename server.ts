@@ -12,7 +12,11 @@ import {
   RELATIONSHIP_TYPES,
   type DeadlineSuggestion,
   type DecisionRecord,
+  type DocumentActionKind,
+  type DocumentChunkRecord,
+  type DocumentIntelligenceSummary,
   type KnowledgeCategory,
+  type KnowledgeConversationTurn,
   type KnowledgeNodeRecord,
   type MemoryConnection,
   type NodeConnectionRecord,
@@ -26,6 +30,18 @@ import {
   sanitizeAttachmentFilename,
   saveServerAttachment,
 } from './server/attachments.ts';
+import {
+  buildDocumentChunks,
+} from './server/chunker.ts';
+import {
+  buildContextualSearchQuery,
+  retrieveWorkspaceContext,
+} from './server/knowledgeSearch.ts';
+import {
+  answerDocumentQuestion,
+  embedChunksBatch,
+  generateDocumentIntelligenceSummary,
+} from './server/documentIntelligence.ts';
 import { extractTextFromDocxBuffer } from './server/docx.ts';
 import { extractWebpageContent, extractYouTubeTranscript } from './server/extractors.ts';
 import {
@@ -36,7 +52,7 @@ import {
   GeminiUnavailableError,
   isGeminiConfigured,
 } from './server/gemini.ts';
-import { extractTextFromPdfBuffer } from './server/pdf.ts';
+import { extractTextFromPdfBuffer, type ExtractedPdfPage } from './server/pdf.ts';
 import {
   clearSessionCookie,
   getAuthenticatedUserId,
@@ -300,8 +316,17 @@ function normalizeCandidateMemories(raw: unknown): StoredMemoryRecord[] {
       sourceLabel: String(m.sourceLabel || ''),
       sourceUrl: typeof m.sourceUrl === 'string' ? m.sourceUrl : undefined,
       mimeType: typeof m.mimeType === 'string' ? m.mimeType : undefined,
+      fileHash: typeof m.fileHash === 'string' ? m.fileHash : undefined,
+      pageCount: typeof m.pageCount === 'number' ? m.pageCount : undefined,
+      unreadablePages: Array.isArray(m.unreadablePages)
+        ? m.unreadablePages.map(Number).filter((n) => Number.isFinite(n))
+        : undefined,
+      documentIntelligence:
+        m.documentIntelligence && typeof m.documentIntelligence === 'object'
+          ? (m.documentIntelligence as DocumentIntelligenceSummary)
+          : undefined,
       summary: String(m.summary || ''),
-      rawContent: String(m.rawContent || '').slice(0, 8000),
+      rawContent: String(m.rawContent || '').slice(0, 240000),
       topics: Array.isArray(m.topics) ? m.topics.map(String) : [],
       people: Array.isArray(m.people) ? m.people.map(String) : [],
       dates: Array.isArray(m.dates) ? m.dates.map(String) : [],
@@ -311,6 +336,33 @@ function normalizeCandidateMemories(raw: unknown): StoredMemoryRecord[] {
       createdAt: String(m.createdAt || new Date().toISOString()),
     }))
     .filter((m) => Boolean(m.id));
+}
+
+function normalizeCandidateChunks(raw: unknown): DocumentChunkRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 800)
+    .map((c, idx) => ({
+      id: String(c.id || `chk_${idx}`),
+      documentId: String(c.documentId || ''),
+      ownerId: typeof c.ownerId === 'string' ? c.ownerId : undefined,
+      filename: String(c.filename || 'Document'),
+      chunkIndex: Number(c.chunkIndex) || idx,
+      pageNumber:
+        c.pageNumber === null || c.pageNumber === undefined
+          ? null
+          : Number.isFinite(Number(c.pageNumber))
+            ? Number(c.pageNumber)
+            : null,
+      sectionHeading: String(c.sectionHeading || 'General'),
+      text: String(c.text || '').slice(0, 3800),
+      tokenEstimate: Number(c.tokenEstimate) || 0,
+      hasEmbedding: Array.isArray(c.embedding) && c.embedding.length > 0,
+      embedding: Array.isArray(c.embedding) ? c.embedding.map(Number) : [],
+      createdAt: String(c.createdAt || new Date().toISOString()),
+    }))
+    .filter((c) => Boolean(c.documentId) && c.text.trim().length > 0);
 }
 
 function normalizeCandidateNodes(raw: unknown): KnowledgeNodeRecord[] {
@@ -331,6 +383,95 @@ function normalizeCandidateNodes(raw: unknown): KnowledgeNodeRecord[] {
       createdAt: String(n.createdAt || new Date().toISOString()),
     }))
     .filter((n) => Boolean(n.id));
+}
+
+function normalizeCandidateConnections(raw: unknown): NodeConnectionRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 300)
+    .map((c, idx) => ({
+      id: String(c.id || `conn_${idx}`),
+      fromNodeId: String(c.fromNodeId || ''),
+      toNodeId: String(c.toNodeId || ''),
+      relationshipType: parseRelationshipTypeField(c.relationshipType),
+      reason: String(c.reason || '').slice(0, 500),
+      sharedEntities: Array.isArray(c.sharedEntities) ? c.sharedEntities.map(String) : [],
+      score: Math.min(1, Math.max(0, Number(c.score) || 0.5)),
+      isAiGenerated: Boolean(c.isAiGenerated),
+      createdAt: String(c.createdAt || new Date().toISOString()),
+    }))
+    .filter((c) => Boolean(c.fromNodeId) && Boolean(c.toNodeId));
+}
+
+function normalizeCandidateTasks(raw: unknown): TaskItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 150)
+    .map((t, idx) => {
+      const priority: TaskPriority =
+        t.priority === 'Critical' || t.priority === 'High' || t.priority === 'Low'
+          ? t.priority
+          : 'Medium';
+      return {
+        id: String(t.id || `tsk_${idx}`),
+        title: String(t.title || '').slice(0, 200),
+        description: String(t.description || '').slice(0, 1000),
+        category: KNOWLEDGE_CATEGORIES.includes(t.category as KnowledgeCategory)
+          ? (t.category as KnowledgeCategory)
+          : 'Tasks',
+        priority,
+        dueDate: typeof t.dueDate === 'string' && t.dueDate ? t.dueDate : null,
+        completed: Boolean(t.completed),
+        sourceMemoryId: typeof t.sourceMemoryId === 'string' ? t.sourceMemoryId : null,
+        sourceLabel: typeof t.sourceLabel === 'string' ? t.sourceLabel : undefined,
+        createdAt: String(t.createdAt || new Date().toISOString()),
+      };
+    })
+    .filter((t) => Boolean(t.title));
+}
+
+function normalizeCandidateDeadlines(raw: unknown): DeadlineSuggestion[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 60)
+    .map((d, idx): DeadlineSuggestion => {
+      const confidence: DeadlineSuggestion['confidence'] =
+        d.confidence === 'high' || d.confidence === 'low' ? d.confidence : 'medium';
+      const status: DeadlineSuggestion['status'] =
+        d.status === 'approved' || d.status === 'dismissed' ? d.status : 'pending';
+      return {
+        id: String(d.id || `dl_${idx}`),
+        title: String(d.title || '').slice(0, 200),
+        dueDate: typeof d.dueDate === 'string' && d.dueDate ? d.dueDate : null,
+        rawDateText: String(d.rawDateText || ''),
+        sourceMemoryId: String(d.sourceMemoryId || ''),
+        sourceTitle: String(d.sourceTitle || ''),
+        contextQuote: String(d.contextQuote || '').slice(0, 400),
+        confidence,
+        isAmbiguous: Boolean(d.isAmbiguous),
+        status,
+        createdAt: String(d.createdAt || new Date().toISOString()),
+      };
+    })
+    .filter((d) => Boolean(d.title));
+}
+
+function normalizeConversationHistory(raw: unknown): KnowledgeConversationTurn[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(-14)
+    .map((turn): KnowledgeConversationTurn => ({
+      role: turn.role === 'assistant' ? 'assistant' : 'user',
+      content: String(turn.content || '').trim().slice(0, 1600),
+      citedSourceIds: Array.isArray(turn.citedSourceIds)
+        ? turn.citedSourceIds.map(String).filter(Boolean).slice(0, 10)
+        : undefined,
+    }))
+    .filter((turn) => turn.content.length > 0);
 }
 
 function parseStringArrayField(raw: unknown, max = 12): string[] {
@@ -458,6 +599,11 @@ async function createServerApp() {
     existingNodes?: KnowledgeNodeRecord[];
     attachmentMeta?: { storagePath: string; downloadUrl: string; fileSize: number };
     memoryId?: string;
+    fileHash?: string;
+    pages?: ExtractedPdfPage[];
+    pageCount?: number;
+    unreadablePages?: number[];
+    isScannedOcr?: boolean;
   }) {
     const nowIso = new Date().toISOString();
     const analysis = await analyzeAndExtractMemory({
@@ -480,10 +626,40 @@ async function createServerApp() {
     }
     const mergedTopics = Array.from(mergedTopicsMap.values()).slice(0, 10);
 
+    const id = params.memoryId || `mem_${crypto.randomBytes(6).toString('hex')}`;
+    const resolvedTitle = (params.explicitTitle?.trim() || analysis.title || params.sourceLabel).slice(
+      0,
+      140
+    );
+
+    const rawChunks = buildDocumentChunks({
+      documentId: id,
+      filename: params.sourceLabel,
+      textContent: analysis.extractedText,
+      pages: params.pages,
+      createdAt: nowIso,
+    });
+
+    const embeddedChunks = await embedChunksBatch(rawChunks).catch(() => rawChunks);
+
+    const documentIntelligence = await generateDocumentIntelligenceSummary({
+      title: resolvedTitle,
+      filename: params.sourceLabel,
+      sourceType: params.sourceType,
+      textContent: analysis.extractedText,
+      topics: mergedTopics,
+      dates: analysis.dates,
+      chunks: embeddedChunks,
+      pages: params.pages,
+      pageCount: params.pageCount ?? (params.pages?.length || (analysis.extractedText ? 1 : 0)),
+      unreadablePages: params.unreadablePages ?? [],
+      isScannedOcr: Boolean(params.isScannedOcr),
+    });
+
     const embeddingInput = [
-      analysis.title,
+      resolvedTitle,
       params.overrideCategory || analysis.category,
-      analysis.summary,
+      documentIntelligence.overview || analysis.summary,
       `Topics: ${mergedTopics.join(', ')}`,
       `People: ${analysis.people.join(', ')}`,
       analysis.extractedText.slice(0, 6000),
@@ -500,11 +676,10 @@ async function createServerApp() {
       }
       console.warn('Embedding fallback (continuing without vector):', embedErr);
     }
-    const id = params.memoryId || `mem_${crypto.randomBytes(6).toString('hex')}`;
 
     const newMemory: StoredMemoryRecord = {
       id,
-      title: (params.explicitTitle?.trim() || analysis.title || params.sourceLabel).slice(0, 140),
+      title: resolvedTitle,
       category: params.overrideCategory || analysis.category,
       sourceType: params.sourceType,
       sourceLabel: params.sourceLabel,
@@ -513,7 +688,13 @@ async function createServerApp() {
       storagePath: params.attachmentMeta?.storagePath,
       downloadUrl: params.attachmentMeta?.downloadUrl,
       fileSize: params.attachmentMeta?.fileSize,
-      summary: analysis.summary,
+      fileHash: params.fileHash,
+      processingStatus: 'Ready',
+      pageCount: documentIntelligence.pageCount,
+      unreadablePages: documentIntelligence.unreadablePages,
+      chunkCount: embeddedChunks.length,
+      documentIntelligence,
+      summary: (documentIntelligence.overview || analysis.summary).slice(0, 1200),
       rawContent: analysis.extractedText,
       topics: mergedTopics,
       people: analysis.people,
@@ -597,6 +778,7 @@ async function createServerApp() {
 
     return {
       memory: newMemory,
+      chunks: embeddedChunks,
       createdConnections,
       createdSuggestions,
     };
@@ -823,6 +1005,8 @@ async function createServerApp() {
                     ? 'image/webp'
                     : 'image/jpeg';
 
+        const fileHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+
         let attachmentMeta:
           | { storagePath: string; downloadUrl: string; fileSize: number }
           | undefined;
@@ -846,6 +1030,7 @@ async function createServerApp() {
           }
           const result = await extractMemoryStateless({
             memoryId,
+            fileHash,
             sourceType: 'txt',
             sourceLabel: file.originalname || 'text-document.txt',
             mimeType: normalizedMime,
@@ -876,6 +1061,7 @@ async function createServerApp() {
           }
           const result = await extractMemoryStateless({
             memoryId,
+            fileHash,
             sourceType: 'docx',
             sourceLabel: file.originalname || 'document.docx',
             mimeType: DOCX_MIME,
@@ -911,6 +1097,11 @@ async function createServerApp() {
 
           const result = await extractMemoryStateless({
             memoryId,
+            fileHash,
+            pages: pdfRes.pages,
+            pageCount: pdfRes.pageCount,
+            unreadablePages: pdfRes.unreadablePages,
+            isScannedOcr: pdfRes.isScanned,
             sourceType: 'pdf',
             sourceLabel: file.originalname || 'document.pdf',
             mimeType: 'application/pdf',
@@ -938,6 +1129,7 @@ async function createServerApp() {
 
         const result = await extractMemoryStateless({
           memoryId,
+          fileHash,
           sourceType: 'image',
           sourceLabel: file.originalname || 'upload.image',
           mimeType: normalizedMime,
@@ -964,55 +1156,233 @@ async function createServerApp() {
     }
   );
 
+  // --- Mode A: Strict Document-Specific Question Answering ---
+  app.post('/api/ai/document-qa', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+    try {
+      const {
+        documentId,
+        filename,
+        title,
+        rawContent,
+        documentIntelligence,
+        question,
+        actionKind,
+        chunks,
+      } = req.body as {
+        documentId?: string;
+        filename?: string;
+        title?: string;
+        rawContent?: string;
+        documentIntelligence?: DocumentIntelligenceSummary;
+        question?: string;
+        actionKind?: DocumentActionKind;
+        chunks?: unknown;
+      };
+
+      if (!documentId || !isSafeId(documentId)) {
+        res.status(400).json({ error: 'Valid active documentId is required.' });
+        return;
+      }
+      if (!question || question.trim().length < 2) {
+        res.status(400).json({ error: 'Please ask a question about the opened document.' });
+        return;
+      }
+
+      const cleanQuestion = question.trim().slice(0, 800);
+      // Strict isolation filter BEFORE embedding or ranking
+      const activeChunks = normalizeCandidateChunks(chunks).filter(
+        (c) => c.documentId === documentId
+      );
+
+      const queryEmbedding = await embedText(cleanQuestion).catch(() => []);
+      const qaResponse = await answerDocumentQuestion({
+        documentId,
+        filename: (filename || title || 'Active Document').trim().slice(0, 240),
+        title: (title || filename || 'Active Document').trim().slice(0, 200),
+        rawContent: String(rawContent || '').slice(0, 240000),
+        documentIntelligence,
+        chunks: activeChunks,
+        question: cleanQuestion,
+        actionKind,
+        queryEmbedding,
+      });
+
+      res.status(200).json(qaResponse);
+    } catch (err) {
+      handleApiError(err, res);
+    }
+  });
+
+  // --- Reprocess / Retry Document Analysis & Chunk Indexing ---
+  app.post('/api/ai/reprocess-document', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { memory } = req.body as { memory?: Record<string, unknown> };
+      if (!memory || typeof memory !== 'object' || !memory.id) {
+        res.status(400).json({ error: 'Valid memory payload is required to reprocess.' });
+        return;
+      }
+      const id = String(memory.id);
+      if (!isSafeId(id)) {
+        res.status(400).json({ error: 'Invalid memory ID.' });
+        return;
+      }
+      const rawContent = String(memory.rawContent || '').trim();
+      const sourceLabel = String(memory.sourceLabel || memory.title || 'Document');
+      const title = String(memory.title || sourceLabel);
+      const sourceType = String(memory.sourceType || 'note') as StoredMemoryRecord['sourceType'];
+      const nowIso = new Date().toISOString();
+
+      const rawChunks = buildDocumentChunks({
+        documentId: id,
+        filename: sourceLabel,
+        textContent: rawContent,
+        createdAt: String(memory.createdAt || nowIso),
+      });
+      const embeddedChunks = await embedChunksBatch(rawChunks).catch(() => rawChunks);
+
+      const topics = Array.isArray(memory.topics) ? memory.topics.map(String) : [];
+      const dates = Array.isArray(memory.dates) ? memory.dates.map(String) : [];
+      const pageNums = embeddedChunks
+        .map((c) => c.pageNumber)
+        .filter((n): n is number => typeof n === 'number');
+      const derivedPageCount =
+        Number(memory.pageCount) || (pageNums.length ? Math.max(...pageNums) : 1);
+
+      const documentIntelligence = await generateDocumentIntelligenceSummary({
+        title,
+        filename: sourceLabel,
+        sourceType,
+        textContent: rawContent,
+        topics,
+        dates,
+        chunks: embeddedChunks,
+        pageCount: derivedPageCount,
+        unreadablePages: Array.isArray(memory.unreadablePages)
+          ? memory.unreadablePages.map(Number)
+          : [],
+        isScannedOcr: rawContent.includes('No selectable text layer was found'),
+      });
+
+      res.status(200).json({
+        memoryId: id,
+        summary: documentIntelligence.overview.slice(0, 1200) || String(memory.summary || ''),
+        processingStatus: 'Ready',
+        pageCount: documentIntelligence.pageCount,
+        unreadablePages: documentIntelligence.unreadablePages,
+        chunkCount: embeddedChunks.length,
+        documentIntelligence,
+        chunks: embeddedChunks,
+      });
+    } catch (err) {
+      handleApiError(err, res);
+    }
+  });
+
+  // --- Mode B: Global Multi-Source Knowledge Explorer (Multi-Turn + Personal + General Distinction) ---
   app.post('/api/ai/search', requireFirebaseAuth, async (req: AuthedRequest, res) => {
     try {
-      const { query, memories } = req.body as { query?: string; memories?: unknown };
+      const {
+        query,
+        memories,
+        chunks,
+        nodes,
+        nodeConnections,
+        tasks,
+        deadlines,
+        conversationHistory,
+      } = req.body as {
+        query?: string;
+        memories?: unknown;
+        chunks?: unknown;
+        nodes?: unknown;
+        nodeConnections?: unknown;
+        tasks?: unknown;
+        deadlines?: unknown;
+        conversationHistory?: unknown;
+      };
+
       if (!query || query.trim().length < 2) {
         res.status(400).json({ error: 'Please enter a search query or question.' });
         return;
       }
-      const cleanQuery = query.trim().slice(0, 600);
-      const candidates = normalizeCandidateMemories(memories);
 
-      if (!candidates.length) {
-        res.json({
-          query: cleanQuery,
-          answer:
-            'Your Mindgrove knowledge network is currently empty. Add notes, PDFs, images, or links in AI Memory first.',
-          found: false,
-          citations: [],
-          matches: [],
-        });
-        return;
+      const candidates = normalizeCandidateMemories(memories);
+      const suppliedChunks = normalizeCandidateChunks(chunks);
+      const candidateNodes = normalizeCandidateNodes(nodes);
+      const candidateConnections = normalizeCandidateConnections(nodeConnections);
+      const candidateTasks = normalizeCandidateTasks(tasks);
+      const candidateDeadlines = normalizeCandidateDeadlines(deadlines);
+      const history = normalizeConversationHistory(conversationHistory);
+
+      const queryPlan = buildContextualSearchQuery(query, history);
+
+      const hasAnyStoredVectors =
+        candidates.some((m) => m.embedding.length > 0) ||
+        suppliedChunks.some((c) => (c.embedding?.length || 0) > 0);
+
+      let queryEmbedding: number[] = [];
+      if (isGeminiConfigured() && hasAnyStoredVectors) {
+        queryEmbedding = await embedText(queryPlan.retrievalQuery);
       }
 
-      const queryEmbedding = await embedText(cleanQuery);
+      const retrieved = retrieveWorkspaceContext({
+        cleanQuery: queryPlan.cleanQuery,
+        retrievalQuery: queryPlan.retrievalQuery,
+        isFollowUp: queryPlan.isFollowUp,
+        priorCitedIds: queryPlan.priorCitedIds,
+        queryEmbedding,
+        memories: candidates,
+        suppliedChunks,
+        nodes: candidateNodes,
+        nodeConnections: candidateConnections,
+        tasks: candidateTasks,
+        deadlines: candidateDeadlines,
+      });
 
-      const scored = candidates
-        .map((memory) => {
-          const vec =
-            queryEmbedding.length && memory.embedding.length
-              ? cosineSimilarity(queryEmbedding, memory.embedding)
-              : 0;
-          const lex = lexicalSimilarity(cleanQuery, memory);
-          const score = queryEmbedding.length && memory.embedding.length ? vec * 0.8 + lex * 0.2 : lex;
-          return { memory, score };
-        })
-        .sort((a, b) => b.score - a.score);
-
-      const minThreshold = queryEmbedding.length ? 0.35 : 0.14;
-      const topMatches = scored.filter((item) => item.score >= minThreshold).slice(0, 6);
-      const ragResult = await answerKnowledgeQuery(cleanQuery, topMatches);
+      const ragResult = await answerKnowledgeQuery(queryPlan.cleanQuery, retrieved.topMemories, {
+        nodes: retrieved.topNodes,
+        tasks: retrieved.topTasks,
+        deadlines: retrieved.topDeadlines,
+        graphNotes: retrieved.graphNotes,
+        conversationHistory: history,
+        isFollowUp: queryPlan.isFollowUp,
+        workspaceHasData:
+          candidates.length > 0 || candidateNodes.length > 0 || candidateTasks.length > 0,
+      });
 
       res.json({
-        query: cleanQuery,
+        query: queryPlan.cleanQuery,
         answer: ragResult.answer,
         found: ragResult.found,
+        answerSource: ragResult.answerSource,
+        generalKnowledgeNote: ragResult.generalKnowledgeNote,
+        usedGemini: ragResult.usedGemini,
         citations: ragResult.citations,
-        matches: topMatches.map((m) => ({
-          memory: stripEmbedding(m.memory),
-          score: Number(m.score.toFixed(3)),
-        })),
+        matches:
+          ragResult.answerSource === 'general'
+            ? []
+            : retrieved.topMemories.map((m) => ({
+                memory: stripEmbedding(m.memory),
+                score: Number(m.score.toFixed(3)),
+                matchedPageNumber: m.matchedPageNumber,
+                matchedSectionHeading: m.matchedSectionHeading,
+                matchedExcerpt: m.matchedExcerpt,
+              })),
+        relatedNodes:
+          ragResult.answerSource === 'general'
+            ? []
+            : retrieved.topNodes.map((n) => ({
+                node: n.node,
+                score: Number(n.score.toFixed(3)),
+                connectionReason: n.connectionReason,
+              })),
+        relatedTasks:
+          ragResult.answerSource === 'general'
+            ? []
+            : retrieved.topTasks.map((t) => ({
+                task: t.task,
+                score: Number(t.score.toFixed(3)),
+              })),
       });
     } catch (err) {
       handleApiError(err, res);
@@ -1568,7 +1938,17 @@ async function createServerApp() {
         .sort((a, b) => b.score - a.score);
 
       const topMatches = scored.filter((item) => item.score >= 0.38).slice(0, 6);
-      const ragResult = await answerKnowledgeQuery(cleanQuery, topMatches);
+      const ragResult = await answerKnowledgeQuery(
+        cleanQuery,
+        topMatches.map((m) => ({
+          memory: m.memory,
+          score: m.score,
+          matchedPageNumber: null,
+          matchedSectionHeading: '',
+          matchedExcerpt: m.memory.summary,
+        })),
+        { workspaceHasData: workspace.memories.length > 0 }
+      );
 
       res.json({
         query: cleanQuery,

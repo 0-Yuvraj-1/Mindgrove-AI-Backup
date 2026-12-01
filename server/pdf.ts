@@ -1,14 +1,44 @@
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
+export interface ExtractedPdfPage {
+  pageNumber: number;
+  text: string;
+  unreadable: boolean;
+  headingHint?: string;
+}
+
 export interface ExtractedPdfResult {
   text: string;
   title?: string;
   pageCount: number;
+  pages: ExtractedPdfPage[];
+  unreadablePages: number[];
   isScanned: boolean;
 }
 
-const MAX_PAGES_TO_PARSE = 60;
-const MAX_TEXT_CHARS = 80000;
+const MAX_PAGES_TO_PARSE = 200;
+const MAX_TEXT_CHARS = 240000;
+
+function detectPageHeadingHint(pageText: string): string | undefined {
+  const lines = pageText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 3 && l.length <= 120);
+
+  for (const line of lines.slice(0, 6)) {
+    if (
+      /^(?:chapter|section|part|module|unit|appendix)\s+\d+/i.test(line) ||
+      /^\d+(?:\.\d+){0,2}\s+[A-Z][^\n]{2,90}$/.test(line) ||
+      (/^[A-Z][A-Z0-9\s:&,\-]{4,80}$/.test(line) && !/[.!?]$/.test(line)) ||
+      (/^[A-Z][a-zA-Z0-9\s:&,\-]{3,72}$/.test(line) &&
+        !line.endsWith('.') &&
+        line.split(/\s+/).length <= 10)
+    ) {
+      return line.replace(/\s+/g, ' ').trim();
+    }
+  }
+  return undefined;
+}
 
 export async function extractTextFromPdfBuffer(buffer: Buffer): Promise<ExtractedPdfResult> {
   if (!Buffer.isBuffer(buffer) || buffer.length < 8) {
@@ -41,43 +71,77 @@ export async function extractTextFromPdfBuffer(buffer: Buffer): Promise<Extracte
     // Ignore metadata read errors
   }
 
-  const pageTexts: string[] = [];
+  const pages: ExtractedPdfPage[] = [];
+  const unreadablePages: number[] = [];
+  const readableChunks: string[] = [];
   let totalChars = 0;
   const limitPages = Math.min(pageCount, MAX_PAGES_TO_PARSE);
 
   for (let pageNum = 1; pageNum <= limitPages; pageNum += 1) {
-    const page = await pdfDoc.getPage(pageNum);
-    const content = await page.getTextContent();
-    let pageLine = '';
-    for (const item of content.items) {
-      if ('str' in item && typeof item.str === 'string') {
-        pageLine += item.str;
-        if ('hasEOL' in item && item.hasEOL) {
-          pageLine += '\n';
-        } else if (!pageLine.endsWith(' ') && !pageLine.endsWith('\n')) {
-          pageLine += ' ';
+    try {
+      const page = await pdfDoc.getPage(pageNum);
+      const content = await page.getTextContent();
+      let pageLine = '';
+      for (const item of content.items) {
+        if ('str' in item && typeof item.str === 'string') {
+          pageLine += item.str;
+          if ('hasEOL' in item && item.hasEOL) {
+            pageLine += '\n';
+          } else if (!pageLine.endsWith(' ') && !pageLine.endsWith('\n')) {
+            pageLine += ' ';
+          }
         }
       }
-    }
-    const cleanedPage = pageLine
-      .replace(/[ \t]+\n/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+      const cleanedPage = pageLine
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
 
-    if (cleanedPage) {
-      pageTexts.push(cleanedPage);
-      totalChars += cleanedPage.length;
+      const unreadable = cleanedPage.length < 10;
+      if (unreadable) {
+        unreadablePages.push(pageNum);
+        pages.push({
+          pageNumber: pageNum,
+          text: '',
+          unreadable: true,
+        });
+        continue;
+      }
+
+      const headingHint = detectPageHeadingHint(cleanedPage);
+      const remaining = MAX_TEXT_CHARS - totalChars;
+      const boundedPage = remaining > 0 ? cleanedPage.slice(0, remaining) : '';
+      pages.push({
+        pageNumber: pageNum,
+        text: boundedPage,
+        unreadable: false,
+        headingHint,
+      });
+      if (boundedPage) {
+        readableChunks.push(`[Page ${pageNum}]\n${boundedPage}`);
+        totalChars += boundedPage.length;
+      }
       if (totalChars >= MAX_TEXT_CHARS) break;
+    } catch {
+      unreadablePages.push(pageNum);
+      pages.push({
+        pageNumber: pageNum,
+        text: '',
+        unreadable: true,
+      });
     }
   }
 
   await loadingTask.destroy().catch(() => undefined);
 
-  const combined = pageTexts.join('\n\n').slice(0, MAX_TEXT_CHARS).trim();
+  const combined = readableChunks.join('\n\n').slice(0, MAX_TEXT_CHARS).trim();
+  const readablePageCount = pages.filter((p) => !p.unreadable).length;
   return {
     text: combined,
     title,
     pageCount,
-    isScanned: combined.length < 20,
+    pages,
+    unreadablePages,
+    isScanned: combined.length < 20 || readablePageCount === 0,
   };
 }

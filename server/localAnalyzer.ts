@@ -2,9 +2,17 @@ import {
   KNOWLEDGE_CATEGORIES,
   type DecisionOptionAnalysis,
   type KnowledgeCategory,
+  type KnowledgeConversationTurn,
+  type SearchAnswerSource,
   type SearchCitation,
 } from '../src/types/mindgrove.ts';
 import type { ExtractedMemoryAnalysis } from './gemini.ts';
+import type {
+  RankedDeadlineMatch,
+  RankedMemoryMatch,
+  RankedNodeMatch,
+  RankedTaskMatch,
+} from './knowledgeSearch.ts';
 import type { StoredMemoryRecord } from './store.ts';
 
 const STOP_WORDS = new Set([
@@ -317,7 +325,7 @@ export function analyzeLocally(input: {
     title,
     category,
     summary,
-    extractedText: rawText.slice(0, 40000),
+    extractedText: rawText.slice(0, 240000),
     topics,
     people,
     dates,
@@ -327,18 +335,37 @@ export function analyzeLocally(input: {
 
 export function answerKnowledgeQueryLocally(
   query: string,
-  candidates: Array<{ memory: StoredMemoryRecord; score: number }>
+  candidates: RankedMemoryMatch[],
+  extras?: {
+    nodes?: RankedNodeMatch[];
+    tasks?: RankedTaskMatch[];
+    deadlines?: RankedDeadlineMatch[];
+    graphNotes?: string[];
+    conversationHistory?: KnowledgeConversationTurn[];
+    isFollowUp?: boolean;
+    workspaceHasData?: boolean;
+  }
 ): {
   answer: string;
   found: boolean;
+  answerSource: SearchAnswerSource;
+  generalKnowledgeNote?: string;
   citations: SearchCitation[];
 } {
-  const usable = candidates.filter((c) => c.score > 0.08).slice(0, 4);
-  if (!usable.length) {
+  const usable = candidates.filter((c) => c.score > 0.08).slice(0, 6);
+  const usableNodes = (extras?.nodes || []).slice(0, 4);
+  const usableTasks = (extras?.tasks || []).slice(0, 5);
+  const usableDeadlines = (extras?.deadlines || []).slice(0, 4);
+
+  if (!usable.length && !usableNodes.length && !usableTasks.length && !usableDeadlines.length) {
     return {
-      answer:
-        "I couldn't find matching memories in your Mindgrove workspace for that query yet. Try uploading a related document, note, or link.",
+      answer: extras?.workspaceHasData
+        ? `I couldn't find matching documents, notes, knowledge nodes, or tasks in your Mindgrove workspace for "${query}".\n\nTo answer general-knowledge questions outside your stored sources, add a GEMINI_API_KEY in Settings > Secrets, or ingest relevant notes/files into AI Memory.`
+        : 'Your Mindgrove knowledge network is currently empty. Add notes, PDFs, images, or links in AI Memory first, or configure GEMINI_API_KEY in Settings > Secrets for general AI exploration.',
       found: false,
+      answerSource: 'not_found',
+      generalKnowledgeNote:
+        'No matching stored sources were found in your personal workspace, and Gemini API is not configured on the server for open-domain general knowledge answers.',
       citations: [],
     };
   }
@@ -348,30 +375,98 @@ export function answerKnowledgeQueryLocally(
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
 
-  const citations: SearchCitation[] = usable.map(({ memory, score }) => {
+  const citations: SearchCitation[] = [];
+
+  for (const {
+    memory,
+    score,
+    matchedPageNumber,
+    matchedSectionHeading,
+    matchedExcerpt,
+  } of usable) {
     const sentences = extractSentences(memory.rawContent);
     const bestSentence =
+      matchedExcerpt ||
       sentences.find((s) => queryTerms.some((t) => s.toLowerCase().includes(t))) ||
+      memory.documentIntelligence?.overview ||
       memory.summary ||
-      memory.rawContent.slice(0, 240);
+      memory.rawContent.slice(0, 260);
 
-    return {
+    citations.push({
       memoryId: memory.id,
+      sourceKind: 'memory',
       title: memory.title,
       category: memory.category,
       sourceLabel: memory.sourceLabel,
-      relevanceScore: Math.round(Math.min(0.99, Math.max(0.25, score)) * 100),
-      excerpt: bestSentence.slice(0, 280),
-    };
-  });
+      sourceFilename: memory.sourceLabel,
+      pageNumber: matchedPageNumber ?? null,
+      sectionHeading: matchedSectionHeading || '',
+      relevanceScore: Math.round(Math.min(0.99, Math.max(0.28, score)) * 100),
+      excerpt: bestSentence.replace(/\*\*/g, '').slice(0, 300),
+    });
+  }
 
-  const summaryLines = citations
-    .map((c) => `• **${c.title}** (${c.category}): ${c.excerpt}`)
-    .join('\n');
+  for (const { node, score } of usableNodes) {
+    citations.push({
+      memoryId: node.id,
+      sourceKind: 'node',
+      title: node.title,
+      category: node.category,
+      sourceLabel: node.sourceLabel,
+      sourceFilename: node.sourceLabel,
+      pageNumber: null,
+      sectionHeading: node.tags.slice(0, 3).join(', '),
+      relevanceScore: Math.round(Math.min(0.99, Math.max(0.3, score)) * 100),
+      excerpt: (node.summary || node.tags.join(', ')).slice(0, 300),
+    });
+  }
+
+  const sections: string[] = [];
+
+  if (citations.length) {
+    const leadHeader = extras?.isFollowUp
+      ? 'Following up from your stored Mindgrove sources:'
+      : 'Grounded answer from your stored Mindgrove knowledge:';
+    const itemLines = citations.slice(0, 5).map((c) => {
+      const locParts = [
+        c.sourceKind === 'node' ? 'Knowledge Node' : c.sourceFilename || c.sourceLabel,
+        c.pageNumber ? `Page ${c.pageNumber}` : null,
+        c.sectionHeading ? `Section: ${c.sectionHeading}` : null,
+      ].filter(Boolean);
+      return `• ${c.title} (${locParts.join(' · ')})\n  ${c.excerpt}`;
+    });
+    sections.push(`${leadHeader}\n\n${itemLines.join('\n\n')}`);
+  }
+
+  if (usableTasks.length || usableDeadlines.length) {
+    const taskLines: string[] = [];
+    for (const { task } of usableTasks) {
+      const dueStr = task.dueDate
+        ? `due ${new Date(task.dueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+        : 'no fixed due date';
+      taskLines.push(
+        `• [${task.completed ? 'Completed' : 'Open'} · ${task.priority}] ${task.title} (${dueStr}${task.sourceLabel ? ` · from "${task.sourceLabel}"` : ''})`
+      );
+    }
+    for (const { deadline } of usableDeadlines) {
+      const dueStr = deadline.dueDate
+        ? new Date(deadline.dueDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+        : deadline.rawDateText;
+      taskLines.push(
+        `• [Pending Smart Deadline] ${deadline.title} (${dueStr} · from "${deadline.sourceTitle}")`
+      );
+    }
+    sections.push(`Related Tasks & Deadlines:\n${taskLines.join('\n')}`);
+  }
+
+  if (extras?.graphNotes?.length) {
+    sections.push(`Connected Roots:\n• ${extras.graphNotes.slice(0, 3).join('\n• ')}`);
+  }
 
   return {
     found: true,
-    answer: `Based on your stored Mindgrove memories:\n\n${summaryLines}`,
+    answerSource: 'personal',
+    answer: sections.join('\n\n'),
     citations,
   };
 }

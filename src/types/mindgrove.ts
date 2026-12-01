@@ -52,11 +52,23 @@ export const RELATIONSHIP_TYPES: RelationshipType[] = [
 
 export type MemorySourceType = 'pdf' | 'txt' | 'docx' | 'note' | 'image' | 'url' | 'youtube';
 
+export type DocumentProcessingStatus =
+  | 'Uploading'
+  | 'Extracting text'
+  | 'Analysing document'
+  | 'Generating summary'
+  | 'Indexing content'
+  | 'Ready'
+  | 'Failed';
+
 export type UploadStage =
   | 'preparing'
   | 'uploading'
   | 'uploaded'
+  | 'extracting_text'
   | 'analysing'
+  | 'generating_summary'
+  | 'indexing'
   | 'extracting'
   | 'creating_nodes'
   | 'saving'
@@ -65,6 +77,7 @@ export type UploadStage =
 
 export interface UploadProgressState {
   stage: UploadStage;
+  statusLabel?: DocumentProcessingStatus;
   progress: number;
   label: string;
   detail?: string;
@@ -77,6 +90,82 @@ export interface RootAttachmentOptions {
   tags?: string[];
   attachedRootIds?: string[];
   relationshipType?: RelationshipType;
+  allowDuplicate?: boolean;
+}
+
+export interface DocumentSectionSummary {
+  heading: string;
+  pageStart: number;
+  pageEnd: number;
+  summary: string;
+}
+
+export interface DocumentConcept {
+  term: string;
+  explanation: string;
+}
+
+export type DocumentActionKind =
+  | 'notes'
+  | 'revision'
+  | 'definitions'
+  | 'mindmap'
+  | 'tasks'
+  | 'concepts';
+
+export interface DocumentActionSuggestion {
+  id: string;
+  label: string;
+  prompt: string;
+  kind: DocumentActionKind;
+}
+
+export interface DocumentIntelligenceSummary {
+  overview: string;
+  detailedSummary: string;
+  keyTakeaways: string[];
+  importantConcepts: DocumentConcept[];
+  importantDatesAndDeadlines: string[];
+  recommendationsAndActionItems: string[];
+  sections: DocumentSectionSummary[];
+  suggestedQuestions: string[];
+  suggestedActions: DocumentActionSuggestion[];
+  pageCount: number;
+  unreadablePages: number[];
+  isScannedOcr: boolean;
+}
+
+export interface DocumentChunkRecord {
+  id: string;
+  documentId: string;
+  ownerId?: string;
+  filename: string;
+  chunkIndex: number;
+  pageNumber: number | null;
+  sectionHeading: string;
+  text: string;
+  tokenEstimate: number;
+  hasEmbedding: boolean;
+  embedding?: number[];
+  createdAt: string;
+}
+
+export interface DocumentQaCitation {
+  chunkId: string;
+  filename: string;
+  pageNumber: number | null;
+  sectionHeading: string;
+  excerpt: string;
+  score: number;
+}
+
+export interface DocumentQaResponse {
+  documentId: string;
+  filename: string;
+  answer: string;
+  found: boolean;
+  answerMode: 'explicit' | 'interpreted' | 'not_found';
+  citations: DocumentQaCitation[];
 }
 
 export interface MemoryConnection {
@@ -98,6 +187,13 @@ export interface MemoryItem {
   storagePath?: string;
   downloadUrl?: string;
   fileSize?: number;
+  fileHash?: string;
+  processingStatus?: DocumentProcessingStatus;
+  processingError?: string;
+  pageCount?: number;
+  unreadablePages?: number[];
+  chunkCount?: number;
+  documentIntelligence?: DocumentIntelligenceSummary;
   summary: string;
   rawContent: string;
   topics: string[];
@@ -222,11 +318,17 @@ export interface WorkspaceSnapshot {
   preferences: WorkspacePreferences;
 }
 
+export type SearchAnswerSource = 'personal' | 'hybrid' | 'general' | 'not_found';
+
 export interface SearchCitation {
   memoryId: string;
+  sourceKind?: 'memory' | 'node' | 'task';
   title: string;
   category: KnowledgeCategory;
   sourceLabel: string;
+  sourceFilename?: string;
+  pageNumber?: number | null;
+  sectionHeading?: string;
   relevanceScore: number;
   excerpt: string;
 }
@@ -235,11 +337,49 @@ export interface SearchResultResponse {
   query: string;
   answer: string;
   found: boolean;
+  answerSource?: SearchAnswerSource;
+  generalKnowledgeNote?: string;
+  usedGemini?: boolean;
   citations: SearchCitation[];
   matches: Array<{
     memory: MemoryItem;
     score: number;
+    matchedPageNumber?: number | null;
+    matchedSectionHeading?: string;
+    matchedExcerpt?: string;
   }>;
+  relatedNodes?: Array<{
+    node: KnowledgeNodeRecord;
+    score: number;
+    connectionReason?: string;
+  }>;
+  relatedTasks?: Array<{
+    task: TaskItem;
+    score: number;
+  }>;
+}
+
+export interface KnowledgeConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+  citedSourceIds?: string[];
+}
+
+export interface KnowledgeChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  searchResult?: SearchResultResponse;
+  error?: string;
+}
+
+export interface KnowledgeConversation {
+  id: string;
+  title: string;
+  messages: KnowledgeChatMessage[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface DerivedAlert {

@@ -217,6 +217,62 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidProcessingStatus(status) {
+      return status in [
+        'Uploading',
+        'Extracting text',
+        'Analysing document',
+        'Generating summary',
+        'Indexing content',
+        'Ready',
+        'Failed'
+      ];
+    }
+
+    function isValidDocumentIntelligence(intel) {
+      return intel is map
+        && intel.keys().hasAll([
+          'overview',
+          'detailedSummary',
+          'keyTakeaways',
+          'importantConcepts',
+          'importantDatesAndDeadlines',
+          'recommendationsAndActionItems',
+          'sections',
+          'suggestedQuestions',
+          'suggestedActions',
+          'pageCount',
+          'unreadablePages',
+          'isScannedOcr'
+        ])
+        && intel.keys().hasOnly([
+          'overview',
+          'detailedSummary',
+          'keyTakeaways',
+          'importantConcepts',
+          'importantDatesAndDeadlines',
+          'recommendationsAndActionItems',
+          'sections',
+          'suggestedQuestions',
+          'suggestedActions',
+          'pageCount',
+          'unreadablePages',
+          'isScannedOcr'
+        ])
+        && intel.overview is string && intel.overview.size() <= 4000
+        && intel.detailedSummary is string && intel.detailedSummary.size() <= 16000
+        && intel.keyTakeaways is list && intel.keyTakeaways.size() <= 20 && (intel.keyTakeaways.size() == 0 || intel.keyTakeaways[0] is string)
+        && intel.importantConcepts is list && intel.importantConcepts.size() <= 20 && (intel.importantConcepts.size() == 0 || intel.importantConcepts[0] is map)
+        && intel.importantDatesAndDeadlines is list && intel.importantDatesAndDeadlines.size() <= 20 && (intel.importantDatesAndDeadlines.size() == 0 || intel.importantDatesAndDeadlines[0] is string)
+        && intel.recommendationsAndActionItems is list && intel.recommendationsAndActionItems.size() <= 20 && (intel.recommendationsAndActionItems.size() == 0 || intel.recommendationsAndActionItems[0] is string)
+        && intel.sections is list && intel.sections.size() <= 40 && (intel.sections.size() == 0 || intel.sections[0] is map)
+        && intel.suggestedQuestions is list && intel.suggestedQuestions.size() <= 12 && (intel.suggestedQuestions.size() == 0 || intel.suggestedQuestions[0] is string)
+        && intel.suggestedActions is list && intel.suggestedActions.size() <= 10 && (intel.suggestedActions.size() == 0 || intel.suggestedActions[0] is map)
+        && intel.pageCount is number && intel.pageCount >= 0 && intel.pageCount <= 5000
+        && intel.unreadablePages is list && intel.unreadablePages.size() <= 200 && (intel.unreadablePages.size() == 0 || intel.unreadablePages[0] is number)
+        && intel.isScannedOcr is bool;
+    }
+
     function isValidMemory(data, memoryId) {
       return data.keys().hasAll([
           'id',
@@ -254,6 +310,13 @@ service cloud.firestore {
           'storagePath',
           'downloadUrl',
           'fileSize',
+          'fileHash',
+          'processingStatus',
+          'processingError',
+          'pageCount',
+          'unreadablePages',
+          'chunkCount',
+          'documentIntelligence',
           'summary',
           'rawContent',
           'topics',
@@ -277,14 +340,70 @@ service cloud.firestore {
         && data.storagePath is string && data.storagePath.size() <= 500
         && data.downloadUrl is string && data.downloadUrl.size() <= 2000
         && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 10485760
+        && (!('fileHash' in data) || (data.fileHash is string && data.fileHash.size() <= 128))
+        && (!('processingStatus' in data) || (data.processingStatus is string && isValidProcessingStatus(data.processingStatus)))
+        && (!('processingError' in data) || (data.processingError is string && data.processingError.size() <= 600))
+        && (!('pageCount' in data) || (data.pageCount is number && data.pageCount >= 0 && data.pageCount <= 5000))
+        && (!('unreadablePages' in data) || (data.unreadablePages is list && data.unreadablePages.size() <= 200 && (data.unreadablePages.size() == 0 || data.unreadablePages[0] is number)))
+        && (!('chunkCount' in data) || (data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 5000))
+        && (!('documentIntelligence' in data) || isValidDocumentIntelligence(data.documentIntelligence))
         && data.summary is string && data.summary.size() <= 3000
-        && data.rawContent is string && data.rawContent.size() <= 120000
+        && data.rawContent is string && data.rawContent.size() <= 250000
         && data.topics is list && data.topics.size() <= 12 && (data.topics.size() == 0 || data.topics[0] is string)
         && data.people is list && data.people.size() <= 12 && (data.people.size() == 0 || data.people[0] is string)
         && data.dates is list && data.dates.size() <= 12 && (data.dates.size() == 0 || data.dates[0] is string)
         && data.embedding is list && data.embedding.size() <= 4096 && (data.embedding.size() == 0 || data.embedding[0] is number)
         && data.hasEmbedding is bool
         && data.isSeededExample is bool
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentChunk(data, chunkId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'documentId',
+          'filename',
+          'chunkIndex',
+          'pageNumber',
+          'sectionHeading',
+          'text',
+          'tokenEstimate',
+          'embedding',
+          'hasEmbedding',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'documentId',
+          'filename',
+          'chunkIndex',
+          'pageNumber',
+          'sectionHeading',
+          'text',
+          'tokenEstimate',
+          'embedding',
+          'hasEmbedding',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == chunkId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.documentId is string && isValidId(data.documentId)
+        && data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 240
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 5000
+        && (data.pageNumber == null || (data.pageNumber is number && data.pageNumber >= 1 && data.pageNumber <= 5000))
+        && data.sectionHeading is string && data.sectionHeading.size() <= 240
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 4000
+        && data.tokenEstimate is number && data.tokenEstimate >= 0 && data.tokenEstimate <= 2000
+        && data.embedding is list && data.embedding.size() <= 4096 && (data.embedding.size() == 0 || data.embedding[0] is number)
+        && data.hasEmbedding is bool
         && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -539,9 +658,43 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (
             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'category', 'topics', 'people', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['storagePath', 'downloadUrl', 'fileSize', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['storagePath', 'downloadUrl', 'fileSize', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'summary',
+              'category',
+              'rawContent',
+              'topics',
+              'people',
+              'dates',
+              'embedding',
+              'hasEmbedding',
+              'fileHash',
+              'processingStatus',
+              'processingError',
+              'pageCount',
+              'unreadablePages',
+              'chunkCount',
+              'documentIntelligence',
+              'updatedAt'
+            ])
           );
         allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(memoryId);
+      }
+
+      // Document Chunks (strictly scoped by documentId and ownerId)
+      match /chunks/{chunkId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(chunkId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(chunkId)
+          && isValidDocumentChunk(incoming(), chunkId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(chunkId);
       }
 
       // Smart Deadline Suggestions (Terminal State Locked once approved/dismissed)

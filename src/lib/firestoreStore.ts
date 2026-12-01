@@ -21,6 +21,9 @@ import {
   RELATIONSHIP_TYPES,
   type DeadlineSuggestion,
   type DecisionRecord,
+  type DocumentChunkRecord,
+  type DocumentIntelligenceSummary,
+  type DocumentProcessingStatus,
   type KnowledgeCategory,
   type KnowledgeNodeRecord,
   type MemoryItem,
@@ -360,8 +363,94 @@ export interface LegacyMigrationPayload {
   preferences?: WorkspacePreferences;
 }
 
+export async function computeFileSha256(file: File): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return `${file.name}_${file.size}_${file.lastModified}`;
+  }
+  const buffer = await file.arrayBuffer();
+  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function sanitizeDocumentIntelligence(
+  intel?: DocumentIntelligenceSummary
+): DocumentIntelligenceSummary | undefined {
+  if (!intel) return undefined;
+  return {
+    overview: String(intel.overview || '').slice(0, 3800),
+    detailedSummary: String(intel.detailedSummary || '').slice(0, 15000),
+    keyTakeaways: Array.isArray(intel.keyTakeaways)
+      ? intel.keyTakeaways.slice(0, 15).map((s) => String(s).slice(0, 500))
+      : [],
+    importantConcepts: Array.isArray(intel.importantConcepts)
+      ? intel.importantConcepts.slice(0, 15).map((c) => ({
+          term: String(c?.term || '').slice(0, 120),
+          explanation: String(c?.explanation || '').slice(0, 450),
+        }))
+      : [],
+    importantDatesAndDeadlines: Array.isArray(intel.importantDatesAndDeadlines)
+      ? intel.importantDatesAndDeadlines.slice(0, 15).map((s) => String(s).slice(0, 200))
+      : [],
+    recommendationsAndActionItems: Array.isArray(intel.recommendationsAndActionItems)
+      ? intel.recommendationsAndActionItems.slice(0, 15).map((s) => String(s).slice(0, 500))
+      : [],
+    sections: Array.isArray(intel.sections)
+      ? intel.sections.slice(0, 24).map((s) => ({
+          heading: String(s?.heading || 'Section').slice(0, 140),
+          pageStart: Math.max(1, Number(s?.pageStart) || 1),
+          pageEnd: Math.max(1, Number(s?.pageEnd) || 1),
+          summary: String(s?.summary || '').slice(0, 600),
+        }))
+      : [],
+    suggestedQuestions: Array.isArray(intel.suggestedQuestions)
+      ? intel.suggestedQuestions.slice(0, 8).map((s) => String(s).slice(0, 300))
+      : [],
+    suggestedActions: Array.isArray(intel.suggestedActions)
+      ? intel.suggestedActions.slice(0, 8).map((a) => ({
+          id: String(a?.id || 'act'),
+          label: String(a?.label || 'Explore').slice(0, 80),
+          prompt: String(a?.prompt || '').slice(0, 300),
+          kind: a?.kind || 'notes',
+        }))
+      : [],
+    pageCount: Math.max(0, Number(intel.pageCount) || 0),
+    unreadablePages: Array.isArray(intel.unreadablePages)
+      ? intel.unreadablePages.slice(0, 150).map((n) => Number(n) || 0)
+      : [],
+    isScannedOcr: Boolean(intel.isScannedOcr),
+  };
+}
+
+function buildChunkFirestoreDoc(uid: string, chunk: DocumentChunkRecord) {
+  const id = sanitizeId(chunk.id, 'chk');
+  const documentId = sanitizeId(chunk.documentId, 'mem');
+  return {
+    id,
+    ownerId: uid,
+    documentId,
+    filename: (chunk.filename || 'Document').trim().slice(0, 240),
+    chunkIndex: Math.max(0, Number(chunk.chunkIndex) || 0),
+    pageNumber:
+      typeof chunk.pageNumber === 'number' && Number.isFinite(chunk.pageNumber)
+        ? Math.max(1, Math.round(chunk.pageNumber))
+        : null,
+    sectionHeading: (chunk.sectionHeading || 'General').trim().slice(0, 240),
+    text: (chunk.text || '').slice(0, 3900) || ' ',
+    tokenEstimate: Math.max(0, Math.min(2000, Math.round(Number(chunk.tokenEstimate) || 0))),
+    embedding: Array.isArray(chunk.embedding)
+      ? chunk.embedding.slice(0, 4096).map((v) => Number(v) || 0)
+      : [],
+    hasEmbedding: Boolean(chunk.hasEmbedding || (chunk.embedding && chunk.embedding.length > 0)),
+    originalCreatedAt: (chunk.createdAt || new Date().toISOString()).slice(0, 64),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
 function buildMemoryFirestoreDoc(uid: string, mem: MemoryItem & { embedding?: number[] }) {
   const id = sanitizeId(mem.id, 'mem');
+  const cleanIntel = sanitizeDocumentIntelligence(mem.documentIntelligence);
   return {
     id,
     ownerId: uid,
@@ -376,8 +465,17 @@ function buildMemoryFirestoreDoc(uid: string, mem: MemoryItem & { embedding?: nu
     storagePath: (mem.storagePath || '').slice(0, 500),
     downloadUrl: (mem.downloadUrl || '').slice(0, 2000),
     fileSize: Math.max(0, Number(mem.fileSize) || 0),
+    ...(mem.fileHash ? { fileHash: mem.fileHash.slice(0, 128) } : {}),
+    ...(mem.processingStatus ? { processingStatus: mem.processingStatus } : {}),
+    ...(mem.processingError ? { processingError: mem.processingError.slice(0, 600) } : {}),
+    ...(typeof mem.pageCount === 'number' ? { pageCount: Math.max(0, mem.pageCount) } : {}),
+    ...(Array.isArray(mem.unreadablePages)
+      ? { unreadablePages: mem.unreadablePages.slice(0, 150).map((n) => Number(n) || 0) }
+      : {}),
+    ...(typeof mem.chunkCount === 'number' ? { chunkCount: Math.max(0, mem.chunkCount) } : {}),
+    ...(cleanIntel ? { documentIntelligence: cleanIntel } : {}),
     summary: (mem.summary || '').slice(0, 3000),
-    rawContent: (mem.rawContent || '').slice(0, 120000),
+    rawContent: (mem.rawContent || '').slice(0, 240000),
     topics: Array.isArray(mem.topics) ? mem.topics.slice(0, 12).map(String) : [],
     people: Array.isArray(mem.people) ? mem.people.slice(0, 12).map(String) : [],
     dates: Array.isArray(mem.dates) ? mem.dates.slice(0, 12).map(String) : [],
@@ -881,6 +979,24 @@ export function subscribeWorkspaceSnapshot(
             downloadUrl:
               typeof d.downloadUrl === 'string' && d.downloadUrl ? d.downloadUrl : undefined,
             fileSize: typeof d.fileSize === 'number' && d.fileSize > 0 ? d.fileSize : undefined,
+            fileHash: typeof d.fileHash === 'string' && d.fileHash ? d.fileHash : undefined,
+            processingStatus:
+              typeof d.processingStatus === 'string'
+                ? (d.processingStatus as DocumentProcessingStatus)
+                : 'Ready',
+            processingError:
+              typeof d.processingError === 'string' && d.processingError
+                ? d.processingError
+                : undefined,
+            pageCount: typeof d.pageCount === 'number' ? d.pageCount : undefined,
+            unreadablePages: Array.isArray(d.unreadablePages)
+              ? d.unreadablePages.map(Number).filter((n) => Number.isFinite(n))
+              : undefined,
+            chunkCount: typeof d.chunkCount === 'number' ? d.chunkCount : undefined,
+            documentIntelligence:
+              d.documentIntelligence && typeof d.documentIntelligence === 'object'
+                ? (d.documentIntelligence as DocumentIntelligenceSummary)
+                : undefined,
             summary: String(d.summary || ''),
             rawContent: String(d.rawContent || ''),
             topics: Array.isArray(d.topics) ? d.topics.map(String) : [],
@@ -1266,27 +1382,154 @@ export async function updatePreferencesInFirestore(
   }
 }
 
+export async function fetchAllUserChunksFromFirestore(
+  uid: string
+): Promise<DocumentChunkRecord[]> {
+  const snap = await getDocs(
+    query(collection(db, 'users', uid, 'chunks'), where('ownerId', '==', uid))
+  ).catch((err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/chunks`));
+
+  return snap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        documentId: String(d.documentId || ''),
+        ownerId: String(d.ownerId || uid),
+        filename: String(d.filename || 'Document'),
+        chunkIndex: Number(d.chunkIndex) || 0,
+        pageNumber:
+          typeof d.pageNumber === 'number' && Number.isFinite(d.pageNumber)
+            ? d.pageNumber
+            : null,
+        sectionHeading: String(d.sectionHeading || 'General'),
+        text: String(d.text || ''),
+        tokenEstimate: Number(d.tokenEstimate) || 0,
+        hasEmbedding: Boolean(d.hasEmbedding),
+        embedding: Array.isArray(d.embedding) ? d.embedding.map(Number) : [],
+        createdAt: readTimestampString(d),
+      };
+    })
+    .filter((c) => Boolean(c.documentId) && c.text.trim().length > 0);
+}
+
+export async function fetchChunksForDocumentFromFirestore(
+  uid: string,
+  documentId: string
+): Promise<DocumentChunkRecord[]> {
+  const all = await fetchAllUserChunksFromFirestore(uid);
+  // Strict document-level isolation filter BEFORE sorting or returning
+  return all
+    .filter((c) => c.documentId === documentId)
+    .sort((a, b) => a.chunkIndex - b.chunkIndex);
+}
+
 export async function saveMemoryAndConnectionsInFirestore(
   uid: string,
   memory: MemoryItem & { embedding?: number[] },
   connections: NodeConnectionRecord[],
-  suggestions: DeadlineSuggestion[]
+  suggestions: DeadlineSuggestion[],
+  chunks: DocumentChunkRecord[] = []
 ): Promise<void> {
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'users', uid, 'memories', memory.id), buildMemoryFirestoreDoc(uid, memory));
+  const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [
+    {
+      ref: doc(db, 'users', uid, 'memories', memory.id),
+      data: buildMemoryFirestoreDoc(uid, memory),
+    },
+  ];
   for (const conn of connections) {
-    batch.set(
-      doc(db, 'users', uid, 'connections', conn.id),
-      buildConnectionFirestoreDoc(uid, conn)
-    );
+    ops.push({
+      ref: doc(db, 'users', uid, 'connections', conn.id),
+      data: buildConnectionFirestoreDoc(uid, conn),
+    });
   }
   for (const dl of suggestions) {
-    batch.set(doc(db, 'users', uid, 'deadlines', dl.id), buildDeadlineFirestoreDoc(uid, dl));
+    ops.push({
+      ref: doc(db, 'users', uid, 'deadlines', dl.id),
+      data: buildDeadlineFirestoreDoc(uid, dl),
+    });
   }
-  try {
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/memories/${memory.id}`);
+  for (const chunk of chunks) {
+    const cid = sanitizeId(chunk.id, 'chk');
+    ops.push({
+      ref: doc(db, 'users', uid, 'chunks', cid),
+      data: buildChunkFirestoreDoc(uid, { ...chunk, id: cid, documentId: memory.id }),
+    });
+  }
+
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const item of ops.slice(i, i + 400)) {
+      batch.set(item.ref, item.data);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}/memories/${memory.id}`);
+    }
+  }
+}
+
+export async function saveReprocessedMemoryInFirestore(
+  uid: string,
+  memory: MemoryItem,
+  patch: {
+    summary: string;
+    processingStatus: DocumentProcessingStatus;
+    pageCount: number;
+    unreadablePages: number[];
+    chunkCount: number;
+    documentIntelligence: DocumentIntelligenceSummary;
+  },
+  chunks: DocumentChunkRecord[]
+): Promise<void> {
+  const existingChunks = await fetchChunksForDocumentFromFirestore(uid, memory.id).catch(() => []);
+  const cleanIntel = sanitizeDocumentIntelligence(patch.documentIntelligence);
+
+  const ops: Array<
+    | { type: 'delete'; ref: ReturnType<typeof doc> }
+    | { type: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+    | { type: 'update'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  > = [
+    {
+      type: 'update',
+      ref: doc(db, 'users', uid, 'memories', memory.id),
+      data: {
+        summary: patch.summary.slice(0, 3000),
+        processingStatus: patch.processingStatus,
+        pageCount: Math.max(0, patch.pageCount),
+        unreadablePages: patch.unreadablePages.slice(0, 150),
+        chunkCount: Math.max(0, patch.chunkCount),
+        ...(cleanIntel ? { documentIntelligence: cleanIntel } : {}),
+        updatedAt: serverTimestamp(),
+      },
+    },
+  ];
+
+  for (const oldChunk of existingChunks) {
+    ops.push({ type: 'delete', ref: doc(db, 'users', uid, 'chunks', oldChunk.id) });
+  }
+  for (const newChunk of chunks) {
+    const cid = sanitizeId(newChunk.id, 'chk');
+    ops.push({
+      type: 'set',
+      ref: doc(db, 'users', uid, 'chunks', cid),
+      data: buildChunkFirestoreDoc(uid, { ...newChunk, id: cid, documentId: memory.id }),
+    });
+  }
+
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + 400)) {
+      if (op.type === 'delete') batch.delete(op.ref);
+      else if (op.type === 'set') batch.set(op.ref, op.data);
+      else batch.update(op.ref, op.data);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}/memories/${memory.id}`);
+    }
   }
 }
 
@@ -1298,32 +1541,49 @@ export async function deleteMemoryInFirestore(
   if (memory.storagePath) {
     await deleteMemoryAttachment(memory.storagePath);
   }
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'users', uid, 'memories', memory.id));
+  const docChunks = await fetchChunksForDocumentFromFirestore(uid, memory.id).catch(() => []);
+  const ops: Array<
+    | { type: 'delete'; ref: ReturnType<typeof doc> }
+    | { type: 'update'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  > = [{ type: 'delete', ref: doc(db, 'users', uid, 'memories', memory.id) }];
 
+  for (const chunk of docChunks) {
+    ops.push({ type: 'delete', ref: doc(db, 'users', uid, 'chunks', chunk.id) });
+  }
   for (const conn of snapshot.nodeConnections) {
     if (conn.fromNodeId === memory.id || conn.toNodeId === memory.id) {
-      batch.delete(doc(db, 'users', uid, 'connections', conn.id));
+      ops.push({ type: 'delete', ref: doc(db, 'users', uid, 'connections', conn.id) });
     }
   }
   for (const dl of snapshot.deadlineSuggestions) {
     if (dl.sourceMemoryId === memory.id) {
-      batch.delete(doc(db, 'users', uid, 'deadlines', dl.id));
+      ops.push({ type: 'delete', ref: doc(db, 'users', uid, 'deadlines', dl.id) });
     }
   }
   for (const task of snapshot.tasks) {
     if (task.sourceMemoryId === memory.id) {
-      batch.update(doc(db, 'users', uid, 'tasks', task.id), {
-        sourceMemoryId: null,
-        updatedAt: serverTimestamp(),
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'users', uid, 'tasks', task.id),
+        data: {
+          sourceMemoryId: null,
+          updatedAt: serverTimestamp(),
+        },
       });
     }
   }
 
-  try {
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `users/${uid}/memories/${memory.id}`);
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + 400)) {
+      if (op.type === 'delete') batch.delete(op.ref);
+      else batch.update(op.ref, op.data);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/memories/${memory.id}`);
+    }
   }
 }
 

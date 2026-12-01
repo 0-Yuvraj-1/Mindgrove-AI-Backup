@@ -29,6 +29,7 @@ import {
   deleteNodeConnectionInFirestore,
   deleteTaskInFirestore,
   ensureUserWorkspaceInitialized,
+  fetchAllUserChunksFromFirestore,
   generateRecordId,
   importLegacyWorkspaceToFirestore,
   isFirebaseStorageAvailable,
@@ -48,7 +49,11 @@ import {
 import type {
   AppRoute,
   DerivedAlert,
+  DocumentChunkRecord,
   KnowledgeCategory,
+  KnowledgeChatMessage,
+  KnowledgeConversation,
+  KnowledgeConversationTurn,
   KnowledgeNodeRecord,
   MemoryItem,
   NodeConnectionRecord,
@@ -159,6 +164,14 @@ interface MindgroveContextValue {
   deleteNodeConnection: (connectionId: string) => Promise<void>;
 
   runSearch: (query: string) => Promise<SearchResultResponse>;
+  exploreConversations: KnowledgeConversation[];
+  activeExploreConversation: KnowledgeConversation | null;
+  exploreSearching: boolean;
+  exploreError: string | null;
+  clearExploreError: () => void;
+  startNewExploreConversation: () => void;
+  selectExploreConversation: (conversationId: string) => void;
+  clearExploreHistory: () => void;
   resolveDeadline: (
     id: string,
     payload: {
@@ -196,6 +209,49 @@ interface MindgroveContextValue {
   focusMemoryOnTree: (memoryId: string) => void;
 }
 
+const getExploreStorageKey = (uid: string) => `mindgrove_explore_threads_v1:${uid}`;
+
+function sanitizeExploreResultForStorage(res: SearchResultResponse): SearchResultResponse {
+  return {
+    ...res,
+    matches: (res.matches || []).map((m) => ({
+      ...m,
+      memory: {
+        ...m.memory,
+        embedding: undefined,
+      },
+    })),
+  };
+}
+
+function loadUserExploreConversations(uid: string): KnowledgeConversation[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(getExploreStorageKey(uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 15) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUserExploreConversations(uid: string, list: KnowledgeConversation[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const compact = list.slice(0, 15).map((conv) => ({
+      ...conv,
+      messages: conv.messages.slice(-40).map((msg) => ({
+        ...msg,
+        searchResult: msg.searchResult ? sanitizeExploreResultForStorage(msg.searchResult) : undefined,
+      })),
+    }));
+    window.localStorage.setItem(getExploreStorageKey(uid), JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
 const MindgroveContext = createContext<MindgroveContextValue | null>(null);
 
 export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -211,6 +267,10 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [geminiConfigured, setGeminiConfigured] = useState(true);
   const [storageConfigured, setStorageConfigured] = useState(true);
   const [lastSearchResult, setLastSearchResult] = useState<SearchResultResponse | null>(null);
+  const [exploreConversations, setExploreConversations] = useState<KnowledgeConversation[]>([]);
+  const [activeExploreConversationId, setActiveExploreConversationId] = useState<string | null>(null);
+  const [exploreSearching, setExploreSearching] = useState(false);
+  const [exploreError, setExploreError] = useState<string | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [toast, setToast] = useState<{
     message: string;
@@ -219,6 +279,16 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const workspaceRef = useRef<WorkspaceSnapshot | null>(null);
   workspaceRef.current = workspace;
+  const exploreConversationsRef = useRef<KnowledgeConversation[]>([]);
+  exploreConversationsRef.current = exploreConversations;
+  const activeExploreIdRef = useRef<string | null>(null);
+  activeExploreIdRef.current = activeExploreConversationId;
+  const exploreSubmittingRef = useRef(false);
+  const userChunksCacheRef = useRef<{
+    uid: string;
+    signature: string;
+    chunks: DocumentChunkRecord[];
+  } | null>(null);
   const pendingProfileNameRef = useRef<string | null>(null);
   const activeFileUploadRef = useRef(false);
 
@@ -270,6 +340,12 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setWorkspace(null);
         setSelectedNodeId(null);
         setLastSearchResult(null);
+        setExploreConversations([]);
+        setActiveExploreConversationId(null);
+        setExploreError(null);
+        setExploreSearching(false);
+        exploreSubmittingRef.current = false;
+        userChunksCacheRef.current = null;
         setRoute('welcome');
         setAuthLoading(false);
         return;
@@ -278,6 +354,18 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setAuthLoading(true);
       setAuthError(null);
       setFirebaseUser(fbUser);
+      userChunksCacheRef.current = null;
+      const savedThreads = loadUserExploreConversations(fbUser.uid);
+      setExploreConversations(savedThreads);
+      const latestThread = savedThreads[0] || null;
+      setActiveExploreConversationId(latestThread ? latestThread.id : null);
+      const latestResult =
+        latestThread?.messages
+          .slice()
+          .reverse()
+          .find((m) => m.role === 'assistant' && m.searchResult)?.searchResult || null;
+      setLastSearchResult(latestResult);
+      setExploreError(null);
 
       try {
         const preferredName = pendingProfileNameRef.current || undefined;
@@ -797,12 +885,203 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [requireSignedInUid, showToast]
   );
 
-  const runSearch = useCallback(async (query: string) => {
-    const memories = workspaceRef.current?.memories || [];
-    const res = await api.searchKnowledgeAi(query, memories);
-    setLastSearchResult(res);
-    return res;
+  const activeExploreConversation = useMemo(
+    () => exploreConversations.find((c) => c.id === activeExploreConversationId) || null,
+    [exploreConversations, activeExploreConversationId]
+  );
+
+  const clearExploreError = useCallback(() => {
+    setExploreError(null);
   }, []);
+
+  const startNewExploreConversation = useCallback(() => {
+    setActiveExploreConversationId(null);
+    setLastSearchResult(null);
+    setExploreError(null);
+  }, []);
+
+  const selectExploreConversation = useCallback((conversationId: string) => {
+    const target = exploreConversationsRef.current.find((c) => c.id === conversationId) || null;
+    setActiveExploreConversationId(target ? target.id : null);
+    const latestResult =
+      target?.messages
+        .slice()
+        .reverse()
+        .find((m) => m.role === 'assistant' && m.searchResult)?.searchResult || null;
+    setLastSearchResult(latestResult);
+    setExploreError(null);
+  }, []);
+
+  const clearExploreHistory = useCallback(() => {
+    const uid = firebaseUser?.uid;
+    setExploreConversations([]);
+    setActiveExploreConversationId(null);
+    setLastSearchResult(null);
+    setExploreError(null);
+    if (uid && typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(getExploreStorageKey(uid));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    showToast('Knowledge Explorer conversation history cleared.', 'info');
+  }, [firebaseUser, showToast]);
+
+  const runSearch = useCallback(
+    async (rawQuery: string) => {
+      const uid = requireSignedInUid();
+      const cleanQuery = rawQuery.trim();
+      if (cleanQuery.length < 2) {
+        const msg = 'Please enter at least 2 characters to ask Mindgrove.';
+        setExploreError(msg);
+        throw new Error(msg);
+      }
+
+      if (exploreSubmittingRef.current) {
+        throw new Error('A Knowledge Explorer request is already in progress.');
+      }
+
+      exploreSubmittingRef.current = true;
+      setExploreSearching(true);
+      setExploreError(null);
+
+      const nowIso = new Date().toISOString();
+      const existingList = exploreConversationsRef.current;
+      let targetConv = activeExploreIdRef.current
+        ? existingList.find((c) => c.id === activeExploreIdRef.current) || null
+        : null;
+
+      const priorHistory: KnowledgeConversationTurn[] = (targetConv?.messages || [])
+        .filter((m) => !m.error)
+        .slice(-12)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          citedSourceIds: m.searchResult?.citations?.map((c) => c.memoryId).filter(Boolean),
+        }));
+
+      const userMessage: KnowledgeChatMessage = {
+        id: generateRecordId('msg'),
+        role: 'user',
+        content: cleanQuery,
+        createdAt: nowIso,
+      };
+
+      const convId = targetConv ? targetConv.id : generateRecordId('conv');
+      const convTitle = targetConv
+        ? targetConv.title
+        : cleanQuery.length > 56
+          ? `${cleanQuery.slice(0, 53)}...`
+          : cleanQuery;
+
+      const updatedWithUser: KnowledgeConversation = {
+        id: convId,
+        title: convTitle,
+        createdAt: targetConv?.createdAt || nowIso,
+        updatedAt: nowIso,
+        messages: [...(targetConv?.messages || []), userMessage],
+      };
+
+      const nextListAfterUser = [
+        updatedWithUser,
+        ...existingList.filter((c) => c.id !== convId),
+      ].slice(0, 15);
+      setExploreConversations(nextListAfterUser);
+      setActiveExploreConversationId(convId);
+      saveUserExploreConversations(uid, nextListAfterUser);
+
+      try {
+        const snap = workspaceRef.current;
+        const memories = snap?.memories || [];
+        const nodes = snap?.nodes || [];
+        const nodeConnections = snap?.nodeConnections || [];
+        const tasks = snap?.tasks || [];
+        const deadlineSuggestions = snap?.deadlineSuggestions || [];
+
+        const memorySig = memories
+          .map((m) => `${m.id}:${m.chunkCount || 0}:${m.processingStatus || ''}`)
+          .join('|');
+        let chunks: DocumentChunkRecord[] = [];
+        if (
+          userChunksCacheRef.current &&
+          userChunksCacheRef.current.uid === uid &&
+          userChunksCacheRef.current.signature === memorySig
+        ) {
+          chunks = userChunksCacheRef.current.chunks;
+        } else {
+          chunks = await fetchAllUserChunksFromFirestore(uid).catch(() => []);
+          userChunksCacheRef.current = { uid, signature: memorySig, chunks };
+        }
+
+        const res = await api.searchKnowledgeAi({
+          query: cleanQuery,
+          memories,
+          chunks,
+          nodes,
+          nodeConnections,
+          tasks,
+          deadlineSuggestions,
+          conversationHistory: priorHistory,
+        });
+
+        const assistantMessage: KnowledgeChatMessage = {
+          id: generateRecordId('msg'),
+          role: 'assistant',
+          content: res.answer,
+          createdAt: new Date().toISOString(),
+          searchResult: res,
+        };
+
+        const currentList = exploreConversationsRef.current;
+        const currentTarget = currentList.find((c) => c.id === convId) || updatedWithUser;
+        const completedConv: KnowledgeConversation = {
+          ...currentTarget,
+          updatedAt: assistantMessage.createdAt,
+          messages: [...currentTarget.messages, assistantMessage],
+        };
+        const finalList = [
+          completedConv,
+          ...currentList.filter((c) => c.id !== convId),
+        ].slice(0, 15);
+
+        setExploreConversations(finalList);
+        saveUserExploreConversations(uid, finalList);
+        setLastSearchResult(res);
+        return res;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to complete Knowledge Explorer request.';
+        setExploreError(message);
+
+        const currentList = exploreConversationsRef.current;
+        const currentTarget = currentList.find((c) => c.id === convId) || updatedWithUser;
+        const errorMessage: KnowledgeChatMessage = {
+          id: generateRecordId('msg'),
+          role: 'assistant',
+          content: message,
+          createdAt: new Date().toISOString(),
+          error: message,
+        };
+        const failedConv: KnowledgeConversation = {
+          ...currentTarget,
+          updatedAt: errorMessage.createdAt,
+          messages: [...currentTarget.messages, errorMessage],
+        };
+        const finalList = [
+          failedConv,
+          ...currentList.filter((c) => c.id !== convId),
+        ].slice(0, 15);
+        setExploreConversations(finalList);
+        saveUserExploreConversations(uid, finalList);
+        throw err;
+      } finally {
+        exploreSubmittingRef.current = false;
+        setExploreSearching(false);
+      }
+    },
+    [requireSignedInUid]
+  );
 
   const resolveDeadline = useCallback(
     async (
@@ -1000,6 +1279,14 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     createNodeConnection,
     deleteNodeConnection,
     runSearch,
+    exploreConversations,
+    activeExploreConversation,
+    exploreSearching,
+    exploreError,
+    clearExploreError,
+    startNewExploreConversation,
+    selectExploreConversation,
+    clearExploreHistory,
     resolveDeadline,
     createTask,
     updateTask,

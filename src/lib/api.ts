@@ -2,7 +2,13 @@ import type {
   DeadlineSuggestion,
   DecisionRecord,
   DerivedAlert,
+  DocumentActionKind,
+  DocumentChunkRecord,
+  DocumentIntelligenceSummary,
+  DocumentProcessingStatus,
+  DocumentQaResponse,
   KnowledgeCategory,
+  KnowledgeConversationTurn,
   KnowledgeNodeRecord,
   MemoryItem,
   NodeConnectionRecord,
@@ -73,20 +79,56 @@ async function requestJson<T>(
   return data as T;
 }
 
-function summarizeExistingMemoriesForServer(memories: MemoryItem[]) {
+function roundEmbedding(vec?: number[]): number[] {
+  if (!Array.isArray(vec) || vec.length === 0) return [];
+  return vec.map((v) => Math.round((Number(v) || 0) * 100000) / 100000);
+}
+
+function summarizeExistingMemoriesForServer(memories: MemoryItem[], maxRawChars = 24000) {
   return memories.slice(0, 150).map((m) => ({
     id: m.id,
     title: m.title,
     category: m.category,
     sourceType: m.sourceType,
     sourceLabel: m.sourceLabel,
+    fileHash: m.fileHash,
+    pageCount: m.pageCount,
+    unreadablePages: m.unreadablePages,
+    documentIntelligence: m.documentIntelligence
+      ? {
+          overview: m.documentIntelligence.overview,
+          detailedSummary: m.documentIntelligence.detailedSummary.slice(0, 6000),
+          keyTakeaways: m.documentIntelligence.keyTakeaways,
+          importantConcepts: m.documentIntelligence.importantConcepts,
+          importantDatesAndDeadlines: m.documentIntelligence.importantDatesAndDeadlines,
+          recommendationsAndActionItems: m.documentIntelligence.recommendationsAndActionItems,
+          sections: m.documentIntelligence.sections,
+        }
+      : undefined,
     summary: m.summary,
-    rawContent: m.rawContent.slice(0, 5000),
+    rawContent: m.rawContent.slice(0, maxRawChars),
     topics: m.topics,
     people: m.people,
     dates: m.dates,
-    embedding: m.embedding || [],
+    embedding: roundEmbedding(m.embedding),
     createdAt: m.createdAt,
+  }));
+}
+
+function summarizeChunksForServer(chunks: DocumentChunkRecord[], maxChunks = 450) {
+  return chunks.slice(0, maxChunks).map((c, idx) => ({
+    id: c.id,
+    documentId: c.documentId,
+    filename: c.filename,
+    chunkIndex: c.chunkIndex,
+    pageNumber: c.pageNumber,
+    sectionHeading: c.sectionHeading,
+    text: c.text.slice(0, 3800),
+    tokenEstimate: c.tokenEstimate,
+    hasEmbedding: c.hasEmbedding,
+    // Keep vectors for top chunks to guarantee payload stays comfortably within Express JSON limits
+    embedding: idx < 220 ? roundEmbedding(c.embedding) : [],
+    createdAt: c.createdAt,
   }));
 }
 
@@ -101,6 +143,49 @@ function summarizeExistingNodesForServer(nodes: KnowledgeNodeRecord[]) {
     sourceLabel: n.sourceLabel,
     createdAt: n.createdAt,
   }));
+}
+
+function summarizeConnectionsForServer(connections: NodeConnectionRecord[]) {
+  return connections.slice(0, 240).map((c) => ({
+    id: c.id,
+    fromNodeId: c.fromNodeId,
+    toNodeId: c.toNodeId,
+    relationshipType: c.relationshipType,
+    reason: c.reason,
+    sharedEntities: c.sharedEntities,
+    score: c.score,
+  }));
+}
+
+function summarizeTasksForServer(tasks: TaskItem[]) {
+  return tasks.slice(0, 120).map((t) => ({
+    id: t.id,
+    title: t.title,
+    description: t.description.slice(0, 600),
+    category: t.category,
+    priority: t.priority,
+    dueDate: t.dueDate,
+    completed: t.completed,
+    sourceMemoryId: t.sourceMemoryId || null,
+    sourceLabel: t.sourceLabel || '',
+    createdAt: t.createdAt,
+  }));
+}
+
+function summarizeDeadlinesForServer(deadlines: DeadlineSuggestion[]) {
+  return deadlines
+    .filter((d) => d.status === 'pending')
+    .slice(0, 50)
+    .map((d) => ({
+      id: d.id,
+      title: d.title,
+      dueDate: d.dueDate,
+      rawDateText: d.rawDateText,
+      sourceMemoryId: d.sourceMemoryId,
+      sourceTitle: d.sourceTitle,
+      contextQuote: d.contextQuote.slice(0, 300),
+      status: d.status,
+    }));
 }
 
 export const api = {
@@ -129,6 +214,7 @@ export const api = {
   }) =>
     requestJson<{
       memory: MemoryItem & { embedding?: number[] };
+      chunks: DocumentChunkRecord[];
       createdConnections: NodeConnectionRecord[];
       createdSuggestions: DeadlineSuggestion[];
     }>(
@@ -143,7 +229,7 @@ export const api = {
           tags: payload.tags,
           attachedRootIds: payload.attachedRootIds,
           relationshipType: payload.relationshipType,
-          existingMemories: summarizeExistingMemoriesForServer(payload.existingMemories),
+          existingMemories: summarizeExistingMemoriesForServer(payload.existingMemories, 6000),
           existingNodes: summarizeExistingNodesForServer(payload.existingNodes || []),
         }),
       },
@@ -163,6 +249,7 @@ export const api = {
   }) =>
     requestJson<{
       memory: MemoryItem & { embedding?: number[] };
+      chunks: DocumentChunkRecord[];
       createdConnections: NodeConnectionRecord[];
       createdSuggestions: DeadlineSuggestion[];
     }>(
@@ -177,7 +264,7 @@ export const api = {
           tags: payload.tags,
           attachedRootIds: payload.attachedRootIds,
           relationshipType: payload.relationshipType,
-          existingMemories: summarizeExistingMemoriesForServer(payload.existingMemories),
+          existingMemories: summarizeExistingMemoriesForServer(payload.existingMemories, 6000),
           existingNodes: summarizeExistingNodesForServer(payload.existingNodes || []),
         }),
       },
@@ -211,7 +298,7 @@ export const api = {
     }
     formData.append(
       'existingMemories',
-      JSON.stringify(summarizeExistingMemoriesForServer(payload.existingMemories))
+      JSON.stringify(summarizeExistingMemoriesForServer(payload.existingMemories, 6000))
     );
     formData.append(
       'existingNodes',
@@ -219,6 +306,7 @@ export const api = {
     );
     return requestJson<{
       memory: MemoryItem & { embedding?: number[] };
+      chunks: DocumentChunkRecord[];
       createdConnections: NodeConnectionRecord[];
       createdSuggestions: DeadlineSuggestion[];
     }>(
@@ -238,14 +326,87 @@ export const api = {
       true
     ),
 
-  searchKnowledgeAi: (query: string, memories: MemoryItem[]) =>
+  askDocumentQuestionAi: (payload: {
+    memory: MemoryItem;
+    chunks: DocumentChunkRecord[];
+    question: string;
+    actionKind?: DocumentActionKind;
+  }) =>
+    requestJson<DocumentQaResponse>(
+      '/api/ai/document-qa',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          documentId: payload.memory.id,
+          filename: payload.memory.sourceLabel || payload.memory.title,
+          title: payload.memory.title,
+          rawContent: payload.memory.rawContent.slice(0, 240000),
+          documentIntelligence: payload.memory.documentIntelligence,
+          question: payload.question,
+          actionKind: payload.actionKind,
+          // Strictly enforce documentId filter on client before network send too
+          chunks: payload.chunks.filter((c) => c.documentId === payload.memory.id),
+        }),
+      },
+      true
+    ),
+
+  reprocessDocumentAi: (memory: MemoryItem) =>
+    requestJson<{
+      memoryId: string;
+      summary: string;
+      processingStatus: DocumentProcessingStatus;
+      pageCount: number;
+      unreadablePages: number[];
+      chunkCount: number;
+      documentIntelligence: DocumentIntelligenceSummary;
+      chunks: DocumentChunkRecord[];
+    }>(
+      '/api/ai/reprocess-document',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          memory: {
+            id: memory.id,
+            title: memory.title,
+            sourceType: memory.sourceType,
+            sourceLabel: memory.sourceLabel,
+            rawContent: memory.rawContent.slice(0, 240000),
+            summary: memory.summary,
+            topics: memory.topics,
+            dates: memory.dates,
+            pageCount: memory.pageCount,
+            unreadablePages: memory.unreadablePages,
+            createdAt: memory.createdAt,
+          },
+        }),
+      },
+      true
+    ),
+
+  searchKnowledgeAi: (payload: {
+    query: string;
+    memories: MemoryItem[];
+    chunks?: DocumentChunkRecord[];
+    nodes?: KnowledgeNodeRecord[];
+    nodeConnections?: NodeConnectionRecord[];
+    tasks?: TaskItem[];
+    deadlineSuggestions?: DeadlineSuggestion[];
+    conversationHistory?: KnowledgeConversationTurn[];
+  }) =>
     requestJson<SearchResultResponse>(
       '/api/ai/search',
       {
         method: 'POST',
         body: JSON.stringify({
-          query,
-          memories: summarizeExistingMemoriesForServer(memories),
+          query: payload.query,
+          memories: summarizeExistingMemoriesForServer(payload.memories, 20000),
+          chunks: summarizeChunksForServer(payload.chunks || []),
+          nodes: summarizeExistingNodesForServer(payload.nodes || []),
+          nodeConnections: summarizeConnectionsForServer(payload.nodeConnections || []),
+          tasks: summarizeTasksForServer(payload.tasks || []),
+          deadlines: summarizeDeadlinesForServer(payload.deadlineSuggestions || []),
+          conversationHistory: (payload.conversationHistory || []).slice(-14),
         }),
       },
       true

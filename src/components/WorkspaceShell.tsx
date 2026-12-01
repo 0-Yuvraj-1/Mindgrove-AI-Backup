@@ -37,6 +37,7 @@ export const WorkspaceShell: React.FC<{ children: React.ReactNode }> = ({ childr
     setQuickCaptureOpen,
     unreadAlertCount,
     runSearch,
+    exploreSearching,
     showToast,
     logout,
     toast,
@@ -104,11 +105,13 @@ export const WorkspaceShell: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const handleTopSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!topQuery.trim()) return;
+    if (!topQuery.trim() || exploreSearching || searching) return;
+    const trimmed = topQuery.trim();
     setSearching(true);
     setRoute('explore');
     try {
-      await runSearch(topQuery.trim());
+      await runSearch(trimmed);
+      setTopQuery('');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Semantic search failed.', 'danger');
     } finally {

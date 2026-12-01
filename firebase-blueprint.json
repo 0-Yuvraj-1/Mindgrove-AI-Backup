@@ -145,8 +145,26 @@
         "storagePath": { "type": "string", "maxLength": 500 },
         "downloadUrl": { "type": "string", "maxLength": 2000 },
         "fileSize": { "type": "number" },
+        "fileHash": { "type": "string", "maxLength": 128 },
+        "processingStatus": {
+          "type": "string",
+          "enum": [
+            "Uploading",
+            "Extracting text",
+            "Analysing document",
+            "Generating summary",
+            "Indexing content",
+            "Ready",
+            "Failed"
+          ]
+        },
+        "processingError": { "type": "string", "maxLength": 600 },
+        "pageCount": { "type": "number" },
+        "unreadablePages": { "type": "array" },
+        "chunkCount": { "type": "number" },
+        "documentIntelligence": { "type": "object" },
         "summary": { "type": "string", "maxLength": 3000 },
-        "rawContent": { "type": "string", "maxLength": 120000 },
+        "rawContent": { "type": "string", "maxLength": 250000 },
         "topics": { "type": "array" },
         "people": { "type": "array" },
         "dates": { "type": "array" },
@@ -177,6 +195,43 @@
         "embedding",
         "hasEmbedding",
         "isSeededExample",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocumentChunkDoc": {
+      "title": "DocumentChunkDoc",
+      "description": "Page- and section-indexed document chunk for strict document-scoped Q&A and global multi-source search.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "documentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "chunkIndex": { "type": "number" },
+        "pageNumber": { "type": ["number", "null"] },
+        "sectionHeading": { "type": "string", "maxLength": 240 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "tokenEstimate": { "type": "number" },
+        "embedding": { "type": "array" },
+        "hasEmbedding": { "type": "boolean" },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "documentId",
+        "filename",
+        "chunkIndex",
+        "pageNumber",
+        "sectionHeading",
+        "text",
+        "tokenEstimate",
+        "embedding",
+        "hasEmbedding",
         "originalCreatedAt",
         "createdAt",
         "updatedAt"
@@ -326,7 +381,11 @@
     },
     "/users/{userId}/memories/{memoryId}": {
       "schema": { "$ref": "#/entities/MemoryDoc" },
-      "description": "AI-ingested memories, summaries, entities, embeddings, and Storage metadata."
+      "description": "AI-ingested memories, structured document summaries, entities, embeddings, and Storage metadata."
+    },
+    "/users/{userId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DocumentChunkDoc" },
+      "description": "Document-scoped text chunks with page number, section heading, and optional embedding vectors."
     },
     "/users/{userId}/deadlines/{deadlineId}": {
       "schema": { "$ref": "#/entities/DeadlineSuggestionDoc" },
