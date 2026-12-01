@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@theme {
+  /* Master Spec Section 2 Color System */
+  --color-bg-main: #090611;
+  --color-bg-secondary: #100b1c;
+  --color-bg-elevated: #171126;
+  --color-bg-glass: #211831;
+
+  --color-violet-primary: #a855f7;
+  --color-purple-deep: #7c3aed;
+  --color-purple-electric: #c084fc;
+  --color-pink-neon: #e879f9;
+  --color-blue-electric: #4f8cff;
+  --color-cyan-glow: #45ddf5;
+
+  --color-text-primary: #f7f2ff;
+  --color-text-secondary: #c4b8d8;
+  --color-text-muted: #9185a5;
+  --color-border-subtle: #755b91;
+
+  --color-status-success: #55d6a5;
+  --color-status-warning: #ffc66d;
+  --color-status-danger: #ff5c7a;
+
+  /* Typography */
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #090611;
+    color: #f7f2ff;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.mg-glass {
+  background: rgba(33, 24, 49, 0.62);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(192, 132, 252, 0.2);
+  box-shadow: 0 18px 48px rgba(4, 2, 12, 0.55);
+}
+
+.mg-glass-elevated {
+  background: rgba(23, 17, 38, 0.84);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(192, 132, 252, 0.24);
+  box-shadow: 0 24px 60px rgba(4, 2, 12, 0.65);
+}
+
+.mg-glass-cyan {
+  background: rgba(33, 24, 49, 0.68);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(69, 221, 245, 0.24);
+  box-shadow: 0 16px 44px rgba(4, 2, 12, 0.55), 0 0 28px rgba(69, 221, 245, 0.08);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(117, 91, 145, 0.4);
+  border-radius: 9999px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: rgba(192, 132, 252, 0.55);
+}
+
+@keyframes mindgrove-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 22px rgba(69, 221, 245, 0.24))
+      drop-shadow(0 0 44px rgba(168, 85, 247, 0.22));
+  }
+  50% {
+    transform: scale(1.022);
+    filter: drop-shadow(0 0 32px rgba(69, 221, 245, 0.4))
+      drop-shadow(0 0 60px rgba(232, 121, 249, 0.3));
+  }
+}
+
+@keyframes mindgrove-chip-core {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes mindgrove-energy-flow {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.85;
+  }
+  100% {
+    stroke-dashoffset: -40;
+    opacity: 0;
+  }
+}
+
+@keyframes mindgrove-node-arrive {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-mindgrove-breathe {
+  animation: mindgrove-breathe 5.2s ease-in-out infinite;
+}
+
+.animate-mindgrove-chip {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mindgrove-chip-core 3.6s ease-in-out infinite;
+}
+
+.animate-mindgrove-flow {
+  stroke-dasharray: 85 275;
+  animation: mindgrove-energy-flow 3.6s cubic-bezier(0.35, 0.05, 0.25, 1) infinite;
+}
+
+.animate-mindgrove-flow-delayed-1 {
+  stroke-dasharray: 85 275;
+  animation: mindgrove-energy-flow 3.6s cubic-bezier(0.35, 0.05, 0.25, 1) 0.45s infinite;
+}
+
+.animate-mindgrove-flow-delayed-2 {
+  stroke-dasharray: 85 275;
+  animation: mindgrove-energy-flow 3.6s cubic-bezier(0.35, 0.05, 0.25, 1) 0.9s infinite;
+}
+
+.animate-node-arrive {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mindgrove-node-arrive 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-mindgrove-breathe,
+  .animate-mindgrove-chip,
+  .animate-mindgrove-flow,
+  .animate-mindgrove-flow-delayed-1,
+  .animate-mindgrove-flow-delayed-2,
+  .animate-node-arrive,
+  .animate-pulse,
+  .animate-ping,
+  .animate-spin {
+    animation: none !important;
+  }
+}

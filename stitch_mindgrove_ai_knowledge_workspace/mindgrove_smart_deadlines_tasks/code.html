@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"secondary-container":"#6f00be","on-error-container":"#ffdad6","on-primary-container":"#005763","surface":"#0f1321","on-secondary-fixed-variant":"#6900b3","background":"#0f1321","surface-dim":"#0f1321","surface-container-highest":"#303444","on-background":"#dfe1f6","on-primary-fixed-variant":"#004e5a","on-tertiary":"#620040","error":"#ffb4ab","tertiary":"#ffd0e3","secondary-fixed":"#f0dbff","error-container":"#93000a","surface-variant":"#303444","surface-container-high":"#262938","on-secondary":"#490080","primary":"#8aebff","inverse-primary":"#006877","on-primary":"#00363e","on-surface-variant":"#bbc9cd","secondary":"#ddb7ff","tertiary-fixed-dim":"#ffafd3","primary-container":"#22d3ee","surface-container-low":"#171b29","on-secondary-fixed":"#2c0051","on-error":"#690005","on-primary-fixed":"#001f25","on-tertiary-fixed-variant":"#85145a","outline":"#859397","on-tertiary-fixed":"#3d0026","inverse-on-surface":"#2c303f","surface-tint":"#2fd9f4","secondary-fixed-dim":"#ddb7ff","on-tertiary-container":"#8f1e62","on-secondary-container":"#d6a9ff","inverse-surface":"#dfe1f6","outline-variant":"#3c494c","tertiary-container":"#ffa6cf","tertiary-fixed":"#ffd8e7","surface-container-lowest":"#090e1b","surface-container":"#1b1f2e","primary-fixed-dim":"#2fd9f4","surface-bright":"#353948","primary-fixed":"#a2eeff","on-surface":"#dfe1f6"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"space-xl":"2.5rem","space-md":"1rem","margin":"2rem","space-xs":"0.25rem","space-sm":"0.5rem","gutter":"1.5rem","space-lg":"1.5rem"},"fontFamily":{"body-md":["Inter"],"headline-lg":["Plus Jakarta Sans"],"display-lg-mobile":["Plus Jakarta Sans"],"display-xl":["Plus Jakarta Sans"],"headline-sm":["Plus Jakarta Sans"],"label-md":["JetBrains Mono"],"body-sm":["Inter"],"display-lg":["Plus Jakarta Sans"],"body-lg":["Inter"],"label-sm":["JetBrains Mono"],"display-xl-mobile":["Plus Jakarta Sans"],"headline-md":["Plus Jakarta Sans"]},"fontSize":{"body-md":["14px",{"lineHeight":"22px","letterSpacing":"0em","fontWeight":"400"}],"headline-lg":["24px",{"lineHeight":"32px","letterSpacing":"-0.02em","fontWeight":"600"}],"display-lg-mobile":["28px",{"lineHeight":"36px","letterSpacing":"-0.02em","fontWeight":"600"}],"display-xl":["48px",{"lineHeight":"56px","letterSpacing":"-0.03em","fontWeight":"600"}],"headline-sm":["16px",{"lineHeight":"24px","letterSpacing":"-0.01em","fontWeight":"600"}],"label-md":["12px",{"lineHeight":"16px","letterSpacing":"0.04em","fontWeight":"500"}],"body-sm":["12px",{"lineHeight":"18px","letterSpacing":"0.01em","fontWeight":"400"}],"display-lg":["36px",{"lineHeight":"44px","letterSpacing":"-0.025em","fontWeight":"600"}],"body-lg":["16px",{"lineHeight":"26px","letterSpacing":"-0.005em","fontWeight":"400"}],"label-sm":["10px",{"lineHeight":"14px","letterSpacing":"0.06em","fontWeight":"500"}],"display-xl-mobile":["32px",{"lineHeight":"40px","letterSpacing":"-0.02em","fontWeight":"600"}],"headline-md":["20px",{"lineHeight":"28px","letterSpacing":"-0.015em","fontWeight":"500"}]}}}}</script></head><body class="bg-surface text-on-surface font-body-md text-body-md min-h-screen relative selection:bg-primary/20 selection:text-primary"><div class="fixed inset-0 pointer-events-none z-0 overflow-hidden"><div class="absolute -top-32 left-1/4 w-[600px] h-[600px] bg-primary/10 rounded-full blur-[140px]"></div><div class="absolute top-1/3 -right-24 w-[500px] h-[500px] bg-secondary-container/15 rounded-full blur-[150px]"></div><div class="absolute -bottom-24 left-1/3 w-[700px] h-[700px] bg-surface-container-lowest rounded-full blur-[120px]"></div></div><header class="fixed top-0 left-0 right-0 z-50 bg-surface-container-lowest/70 backdrop-blur-2xl shadow-[0_4px_30px_rgba(0,0,0,0.5)]"><div class="h-16 w-full px-gutter flex items-center justify-between gap-space-md"><div class="flex items-center gap-space-md min-w-[240px]"><div class="flex items-center gap-space-sm"><div class="w-9 h-9 rounded-xl bg-surface-container-high/60 flex items-center justify-center relative"><span class="material-symbols-outlined text-primary text-[22px]">psychology</span><span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-primary shadow-[0_0_8px_#22d3ee]"></span></div><span class="font-headline-sm text-headline-sm text-on-surface tracking-tight font-semibold">Mindgrove</span></div></div><div class="hidden md:flex flex-1 max-w-xl mx-auto"><div class="relative w-full group"><div class="absolute -inset-0.5 bg-gradient-to-r from-primary/30 to-secondary/30 rounded-full blur-sm opacity-40 group-focus-within:opacity-100 transition duration-300"></div><div class="relative flex items-center w-full h-10 px-space-md rounded-full bg-surface-container-low/80 backdrop-blur-xl"><span class="material-symbols-outlined text-primary text-[18px] mr-space-sm">manage_search</span><input class="w-full bg-transparent border-0 outline-none text-on-surface placeholder:text-on-surface-variant font-body-sm text-body-sm" placeholder="Search neural network, ask second brain..." type="text"/><kbd class="ml-space-sm px-2 py-0.5 rounded-lg bg-surface-container-highest/80 text-on-surface-variant font-label-sm text-label-sm tracking-widest">⌘K</kbd></div></div></div><div class="flex items-center gap-space-sm sm:gap-space-md justify-end min-w-[280px]"><div class="hidden lg:flex items-center gap-space-xs px-3 py-1.5 rounded-full bg-surface-container-low/70 backdrop-blur-lg"><span class="w-2 h-2 rounded-full bg-primary-container animate-pulse shadow-[0_0_8px_#22d3ee]"></span><span class="font-label-sm text-label-sm text-on-surface-variant tracking-wide">Synced • 1,420 nodes</span></div><button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-on-primary font-headline-sm text-label-md font-semibold shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-primary hover:text-on-primary transition-all"><span class="material-symbols-outlined text-[16px]">add</span><span class="hidden sm:inline">Quick Capture</span></button><button class="relative p-2 rounded-full bg-surface-container-low/60 hover:bg-surface-container-high hover:text-on-surface text-on-surface-variant transition-colors"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-secondary shadow-[0_0_6px_#ddb7ff]"></span></button><div class="flex items-center pl-space-xs"><img alt="Profile" class="w-8 h-8 rounded-full object-cover ring-2 ring-primary/40 shadow-[0_0_12px_rgba(34,211,238,0.2)]" src="https://lh3.googleusercontent.com/aida/ALJJyrA29SEHAobAAElMuFEJy0tCwYBHwdJoovg81LBsW7VaaFvOz0bxf-K2fUK3aLXPSd-NXzI0yWqhEP-SGrxcPwtHT1QSft2S4WdrcDAScBSM_dOC8OVXe0dgA9vLRLw6hoQYJcWaUzgWvx7XA7jgXoGv3-tkEKFZNN1CWv3fJRa5CBXLG_8hyu-AhLA1guYccfE7QjMZXnd_GpiVekYDrX4LAFCH0z5VY-zLpTVQ5ALxI_aOsRUwJNtgESry"/></div></div></div></header><aside class="fixed left-0 top-16 bottom-0 w-64 z-40 bg-surface-container-lowest/50 backdrop-blur-xl flex flex-col justify-between py-space-md"><div class="px-space-md flex-1"><div class="px-space-sm pb-space-sm pt-space-xs"><span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Cortex Dock</span></div><nav class="space-y-1" data-active-classes="bg-primary-container text-on-primary-container font-semibold shadow-[0_0_12px_rgba(34,211,238,0.25)]"><a class="flex items-center gap-space-sm px-space-md py-2.5 rounded-xl font-headline-sm text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="knowledge-tree" href="#"><span class="material-symbols-outlined text-[20px]">account_tree</span><span>Knowledge Tree</span></a><a class="flex items-center gap-space-sm px-space-md py-2.5 rounded-xl font-headline-sm text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="ai-memory" href="#"><span class="material-symbols-outlined text-[20px]">neurology</span><span>AI Memory</span></a><a class="flex items-center gap-space-sm px-space-md py-2.5 rounded-xl font-headline-sm text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="tasks-deadlines" href="#"><span class="material-symbols-outlined text-[20px]">timer</span><span>Tasks &amp; Deadlines</span></a><a class="flex items-center gap-space-sm px-space-md py-2.5 rounded-xl font-headline-sm text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="graph-explore" href="#"><span class="material-symbols-outlined text-[20px]">hub</span><span>Graph Explore</span></a><a class="flex items-center gap-space-sm px-space-md py-2.5 rounded-xl font-headline-sm text-body-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" data-path="integrations" href="#"><span class="material-symbols-outlined text-[20px]">extension</span><span>Integrations</span></a></nav></div><div class="px-space-md"><div class="p-space-sm rounded-xl bg-surface-container-low/60 backdrop-blur-md flex items-center justify-between"><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-primary text-[18px]">memory</span><span class="font-label-sm text-label-sm text-on-surface-variant">Synaptic Load</span></div><span class="font-label-sm text-label-sm text-primary">34%</span></div></div></aside><div class="pl-64"><main class="relative w-full pt-16 px-gutter bg-transparent min-h-screen"><div class="flex flex-col w-full pb-space-xl">
+<!-- Dynamic Organic Synaptic Ambient Background Overlays -->
+<div class="relative w-full mb-space-lg">
+<!-- Header Sub-Navigation & Telemetry -->
+<div class="flex flex-wrap items-center justify-between gap-space-md py-space-sm mb-space-md">
+<div class="flex items-center gap-space-md">
+<div class="relative flex items-center justify-center w-12 h-12 rounded-2xl bg-surface-container-high/80 shadow-[0_0_24px_rgba(34,211,238,0.25)]">
+<!-- Bioluminescent Core Icon -->
+<span class="material-symbols-outlined text-primary text-[28px] animate-pulse">timer</span>
+<span class="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-container opacity-75"></span>
+<span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-primary-container"></span>
+</span>
+</div>
+<div>
+<div class="flex items-center gap-space-xs">
+<span class="font-label-sm text-label-sm uppercase tracking-widest text-primary-container">Cognitive Executive Loop</span>
+<span class="text-on-surface-variant font-label-sm text-label-sm">•</span>
+<span class="font-label-sm text-label-sm text-secondary">Autonomic Mining Active</span>
+</div>
+<h1 class="font-display-lg text-display-lg text-on-surface tracking-tight font-semibold flex items-center gap-3">
+            Neural Timeline &amp; Deadline Radar
+          </h1>
+</div>
+</div>
+<!-- Action Cluster -->
+<div class="flex items-center gap-space-sm">
+<div class="hidden sm:flex items-center bg-surface-container-low/90 rounded-full p-1 shadow-inner">
+<button class="px-3.5 py-1.5 rounded-full font-label-md text-label-md font-medium text-on-primary bg-primary-container shadow-[0_0_12px_rgba(34,211,238,0.3)] transition-all">
+            Synaptic Prioritization
+          </button>
+<button class="px-3.5 py-1.5 rounded-full font-label-md text-label-md font-medium text-on-surface-variant hover:text-on-surface transition-colors">
+            Chronological
+          </button>
+</div>
+<button class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container-high/90 text-on-surface font-headline-sm text-label-md hover:bg-surface-variant transition-all shadow-md">
+<span class="material-symbols-outlined text-primary text-[18px]">auto_read_pause</span>
+<span>Mine Sources Now</span>
+</button>
+</div>
+</div>
+<!-- Top Hero Banner: Interactive Synapse Timeline Radar & Predictive Conflict Shield -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-space-md">
+<!-- 14-Day Glowing Timeline Radar (8 cols) -->
+<div class="xl:col-span-8 rounded-2xl bg-surface-container-low/75 backdrop-blur-2xl p-space-md shadow-[0_12px_32px_-4px_rgba(0,0,0,0.5)] flex flex-col justify-between relative overflow-hidden">
+<!-- Bioluminescent Spline Underlay (Vector SVG) -->
+<div class="absolute inset-0 pointer-events-none opacity-20">
+<svg class="w-full h-full" fill="none" preserveaspectratio="none" viewbox="0 0 800 160">
+<path d="M0,80 C150,140 220,10 400,70 C580,130 680,20 800,80" stroke="url(#timeline-gradient)" stroke-dasharray="6 6" stroke-width="3"></path>
+<defs>
+<lineargradient id="timeline-gradient" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#22d3ee" stop-opacity="0.8"></stop>
+<stop offset="50%" stop-color="#ddb7ff" stop-opacity="0.9"></stop>
+<stop offset="100%" stop-color="#ffa6cf" stop-opacity="0.8"></stop>
+</lineargradient>
+</defs>
+</svg>
+</div>
+<div class="flex items-center justify-between relative z-10 mb-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-primary-container text-[20px]">hub</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">Synaptic Horizon (Next 14 Days)</span>
+</div>
+<div class="flex items-center gap-space-md">
+<div class="flex items-center gap-1.5">
+<span class="w-2.5 h-2.5 rounded-full bg-tertiary-container shadow-[0_0_8px_#ffa6cf]"></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">High Impact</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2.5 h-2.5 rounded-full bg-primary-container shadow-[0_0_8px_#22d3ee]"></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Nominal</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary shadow-[0_0_8px_#ddb7ff]"></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Background</span>
+</div>
+</div>
+</div>
+<!-- 14-Day Timeline Stepper Matrix -->
+<div class="relative z-10 grid grid-cols-7 sm:grid-cols-14 gap-1.5 pt-space-xs pb-space-xs">
+<!-- Day Nodes -->
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 21</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">M</span>
+<div class="w-1.5 h-1.5 rounded-full bg-primary-container mt-2 shadow-[0_0_6px_#22d3ee]"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 22</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">T</span>
+<div class="w-1.5 h-1.5 rounded-full bg-surface-variant mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 23</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">W</span>
+<div class="flex gap-1 mt-2">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container shadow-[0_0_6px_#22d3ee]"></span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_6px_#ddb7ff]"></span>
+</div>
+</div>
+<!-- Critical Node Oct 24 -->
+<div class="flex flex-col items-center p-2 rounded-xl bg-tertiary-container/15 hover:bg-tertiary-container/25 shadow-[0_0_16px_rgba(255,166,207,0.25)] transition-all cursor-pointer group relative">
+<span class="font-label-sm text-label-sm text-tertiary font-semibold">Oct 24</span>
+<span class="font-headline-sm text-headline-sm text-on-surface font-semibold">T</span>
+<div class="w-2.5 h-2.5 rounded-full bg-tertiary-container mt-1.5 animate-pulse shadow-[0_0_10px_#ffa6cf]"></div>
+<span class="absolute -bottom-1 w-8 h-0.5 bg-tertiary-container rounded-full"></span>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 25</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">F</span>
+<div class="w-1.5 h-1.5 rounded-full bg-primary-container mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/30 opacity-60">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Oct 26</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">S</span>
+<div class="w-1.5 h-1.5 rounded-full bg-transparent mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/30 opacity-60">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Oct 27</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">S</span>
+<div class="w-1.5 h-1.5 rounded-full bg-transparent mt-2"></div>
+</div>
+<!-- Critical Node Oct 28 (Conflict day) -->
+<div class="flex flex-col items-center p-2 rounded-xl bg-tertiary-container/20 hover:bg-tertiary-container/30 shadow-[0_0_20px_rgba(255,166,207,0.35)] transition-all cursor-pointer group relative">
+<span class="font-label-sm text-label-sm text-tertiary font-semibold">Oct 28</span>
+<span class="font-headline-sm text-headline-sm text-on-surface font-semibold">M</span>
+<div class="flex gap-1 mt-1.5">
+<span class="w-2 h-2 rounded-full bg-tertiary-container shadow-[0_0_8px_#ffa6cf]"></span>
+<span class="w-2 h-2 rounded-full bg-primary-container shadow-[0_0_8px_#22d3ee]"></span>
+</div>
+<span class="absolute -bottom-1 w-10 h-0.5 bg-tertiary-container rounded-full animate-pulse"></span>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 29</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">T</span>
+<div class="w-1.5 h-1.5 rounded-full bg-surface-variant mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 30</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">W</span>
+<div class="w-1.5 h-1.5 rounded-full bg-secondary mt-2 shadow-[0_0_6px_#ddb7ff]"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Oct 31</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">T</span>
+<div class="w-1.5 h-1.5 rounded-full bg-primary-container mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/60 hover:bg-surface-container-high transition-all cursor-pointer group">
+<span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-on-surface">Nov 01</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">F</span>
+<div class="w-1.5 h-1.5 rounded-full bg-surface-variant mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/30 opacity-60">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Nov 02</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">S</span>
+<div class="w-1.5 h-1.5 rounded-full bg-transparent mt-2"></div>
+</div>
+<div class="flex flex-col items-center p-2 rounded-xl bg-surface-container/30 opacity-60">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Nov 03</span>
+<span class="font-headline-sm text-headline-sm text-on-surface">S</span>
+<div class="w-1.5 h-1.5 rounded-full bg-secondary mt-2"></div>
+</div>
+</div>
+<div class="flex items-center justify-between pt-space-xs text-on-surface-variant relative z-10">
+<span class="font-label-sm text-label-sm flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-primary">auto_awesome</span>
+            Neural sync completed 4 mins ago across 6 data streams
+          </span>
+<span class="font-label-sm text-label-sm text-primary">9 commitments in active window</span>
+</div>
+</div>
+<!-- Smart AI Insight Card (4 cols) -->
+<div class="xl:col-span-4 rounded-2xl bg-gradient-to-br from-surface-container-high/90 via-surface-container/85 to-surface-container-low/90 backdrop-blur-2xl p-space-md shadow-[0_16px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between relative overflow-hidden group">
+<div class="absolute -right-12 -top-12 w-40 h-40 bg-secondary-container/30 rounded-full blur-3xl pointer-events-none group-hover:scale-125 transition-transform duration-700"></div>
+<div>
+<div class="flex items-center justify-between mb-space-sm">
+<div class="flex items-center gap-2">
+<div class="w-7 h-7 rounded-lg bg-tertiary-container/20 flex items-center justify-center text-tertiary">
+<span class="material-symbols-outlined text-[18px]">warning</span>
+</div>
+<span class="font-label-md text-label-md text-tertiary font-medium uppercase tracking-wider">Predictive Friction Alert</span>
+</div>
+<span class="px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container font-label-sm text-label-sm font-semibold">P0 High Impact</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface leading-snug">
+            Mindgrove detected <strong class="text-tertiary font-semibold">3 potential scheduling conflicts</strong> between <span class="text-primary font-medium">Q3 Product Review (2:00 PM)</span> and your <span class="text-primary font-medium">SFO Flight Departure (4:15 PM)</span> on <span class="text-on-surface font-semibold underline decoration-tertiary-container/50">Oct 28</span>.
+          </p>
+<div class="mt-space-sm p-space-sm rounded-xl bg-surface-container-lowest/60 backdrop-blur-md">
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm mb-1">
+<span>TSA Pre-Check Buffer + Commute</span>
+<span class="text-error font-medium">Overrun: -45 min</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-variant overflow-hidden">
+<div class="w-5/6 h-full bg-gradient-to-r from-primary-container via-secondary to-tertiary-container rounded-full"></div>
+</div>
+</div>
+</div>
+<div class="flex items-center gap-space-sm pt-space-sm">
+<button class="flex-1 py-2 px-3 rounded-full bg-primary-container text-on-primary font-headline-sm text-label-md font-semibold shadow-[0_0_14px_rgba(34,211,238,0.3)] hover:bg-primary transition-all text-center">
+            Shift Review to Oct 27
+          </button>
+<button class="px-3 py-2 rounded-full bg-surface-container-high/80 text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-colors">
+            Dismiss
+          </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Main Content Columns: Frosted Glass Asymmetric Matrix (3 Columns) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+<!-- COLUMN 1: Autonomous Extracted Deadlines (Requires Confirmation) -->
+<section class="lg:col-span-4 flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary shadow-[0_0_8px_#ddb7ff]"></span>
+<h2 class="font-headline-md text-headline-md text-on-surface font-semibold">Autonomous Ingestion</h2>
+</div>
+<span class="px-2.5 py-0.5 rounded-full bg-surface-container-high text-secondary font-label-sm text-label-sm">
+          3 Unconfirmed
+        </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant -mt-2">
+        Mined from unread Slack messages, inbox attachments, and meeting voice transcripts.
+      </p>
+<!-- Extracted Item 1: NSF Grant Proposal -->
+<article class="rounded-2xl bg-surface-container-low/80 backdrop-blur-2xl p-space-md shadow-[0_12px_32px_-4px_rgba(0,0,0,0.5)] transition-all hover:translate-y-[-2px] hover:shadow-[0_16px_36px_rgba(34,211,238,0.15)] flex flex-col gap-space-sm relative">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5">
+<span class="px-2 py-0.5 rounded-md bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
+              Grant &amp; Funding
+            </span>
+<span class="font-label-sm text-label-sm text-tertiary">Oct 24 • 5:00 PM EST</span>
+</div>
+<span class="material-symbols-outlined text-secondary text-[18px]">mark_email_unread</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold">
+          Submit Grant Proposal to NSF
+        </h3>
+<!-- Citation Quote Box -->
+<div class="p- space-sm p-3 rounded-xl bg-surface-container-lowest/70 backdrop-blur-sm text-on-surface-variant font-body-sm text-body-sm">
+<div class="flex items-center gap-1.5 text-primary text-[11px] font-label-sm mb-1">
+<span class="material-symbols-outlined text-[14px]">mail</span>
+<span>From: Dr. Vance (Dept. of Computing)</span>
+</div>
+<blockquote class="italic text-on-surface/90">
+            “Final drafts must be in the FastLane portal by Oct 24, 5pm EST before the board locks the cohort.”
+          </blockquote>
+</div>
+<!-- Action Row -->
+<div class="flex items-center justify-between gap-space-sm pt-space-xs">
+<button class="flex-1 py-1.5 px-3 rounded-full bg-primary-container text-on-primary font-headline-sm text-label-md font-semibold shadow-[0_0_12px_rgba(34,211,238,0.25)] hover:bg-primary transition-all flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">check</span>
+            Confirm &amp; Add
+          </button>
+<button class="p-2 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors" title="Edit Parameters">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+</button>
+<button class="p-2 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-error transition-colors" title="Dismiss Deadline">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</article>
+<!-- Extracted Item 2: AWS Infrastructure Invoice -->
+<article class="rounded-2xl bg-surface-container-low/80 backdrop-blur-2xl p-space-md shadow-[0_12px_32px_-4px_rgba(0,0,0,0.5)] transition-all hover:translate-y-[-2px] hover:shadow-[0_16px_36px_rgba(221,183,255,0.15)] flex flex-col gap-space-sm relative">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5">
+<span class="px-2 py-0.5 rounded-md bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold">
+              Finance &amp; Ops
+            </span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Oct 26 • Net 30</span>
+</div>
+<span class="material-symbols-outlined text-primary text-[18px]">picture_as_pdf</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold">
+          Pay AWS Infrastructure Invoice
+        </h3>
+<!-- Citation Quote Box -->
+<div class="p-3 rounded-xl bg-surface-container-lowest/70 backdrop-blur-sm text-on-surface-variant font-body-sm text-body-sm">
+<div class="flex items-center gap-1.5 text-secondary text-[11px] font-label-sm mb-1">
+<span class="material-symbols-outlined text-[14px]">attachment</span>
+<span>Extracted from invoice_inv-9482.pdf</span>
+</div>
+<p class="text-on-surface/90">
+            Total amount <span class="font-label-md text-label-md text-primary font-medium">$4,128.50</span> due by 26 October for us-east GPU cluster allocation.
+          </p>
+</div>
+<!-- Action Row -->
+<div class="flex items-center justify-between gap-space-sm pt-space-xs">
+<button class="flex-1 py-1.5 px-3 rounded-full bg-primary-container text-on-primary font-headline-sm text-label-md font-semibold shadow-[0_0_12px_rgba(34,211,238,0.25)] hover:bg-primary transition-all flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">check</span>
+            Confirm &amp; Add
+          </button>
+<button class="p-2 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors" title="Edit Parameters">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+</button>
+<button class="p-2 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-error transition-colors" title="Dismiss Deadline">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</article>
+<!-- Extracted Item 3: Keynote Deck with Elena -->
+<article class="rounded-2xl bg-surface-container-low/80 backdrop-blur-2xl p-space-md shadow-[0_12px_32px_-4px_rgba(0,0,0,0.5)] transition-all hover:translate-y-[-2px] hover:shadow-[0_16px_36px_rgba(255,166,207,0.15)] flex flex-col gap-space-sm relative">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5">
+<span class="px-2 py-0.5 rounded-md bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
+              Speaking &amp; PR
+            </span>
+<span class="font-label-sm text-label-sm text-tertiary">Oct 27 • 12:00 PM</span>
+</div>
+<span class="material-symbols-outlined text-secondary text-[18px]">chat</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold">
+          Finalize Keynote Deck with Elena
+        </h3>
+<!-- Citation Quote Box -->
+<div class="p-3 rounded-xl bg-surface-container-lowest/70 backdrop-blur-sm text-on-surface-variant font-body-sm text-body-sm">
+<div class="flex items-center gap-1.5 text-tertiary text-[11px] font-label-sm mb-1">
+<span class="material-symbols-outlined text-[14px]">forum</span>
+<span>Slack #neuro-symposium sync</span>
+</div>
+<blockquote class="italic text-on-surface/90">
+            “Can we have slide rehearsal locked by Sunday noon before soundcheck team arrives?”
+          </blockquote>
+</div>
+<!-- Action Row -->
+<div class="flex items-center justify-between gap-space-sm pt-space-xs">
+<button class="flex-1 py-1.5 px-3 rounded-full bg-primary-container text-on-primary font-headline-sm text-label-md font-semibold shadow-[0_0_12px_rgba(34,211,238,0.25)] hover:bg-primary transition-all flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">check</span>
+            Confirm &amp; Add
+          </button>
+<button class="p-2 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors" title="Edit Parameters">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+</button>
+<button class="p-2 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-error transition-colors" title="Dismiss Deadline">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</article>
+<!-- Knowledge Tree Reference Anchor Graphic -->
+<div class="p-space-md rounded-2xl bg-surface-container-high/60 backdrop-blur-xl flex items-center gap-space-md shadow-inner">
+<div class="w-10 h-10 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary-container">
+<span class="material-symbols-outlined text-[24px]">psychology</span>
+</div>
+<div class="min-w-0 flex-1">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider block">Tree Link Integrity</span>
+<p class="font-headline-sm text-body-md text-on-surface truncate">94.8% auto-linking precision</p>
+</div>
+<span class="material-symbols-outlined text-primary text-[20px]">chevron_right</span>
+</div>
+</section>
+<!-- COLUMN 2: Intelligent Task Manager (Synapse Prioritized) -->
+<section class="lg:col-span-5 flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-primary-container shadow-[0_0_8px_#22d3ee]"></span>
+<h2 class="font-headline-md text-headline-md text-on-surface font-semibold">Active Tasks Matrix</h2>
+</div>
+<div class="flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[18px]">filter_list</span>
+<span class="font-label-sm text-label-sm">Synapse Weighted</span>
+</div>
+</div>
+<!-- Filter Tabs Island -->
+<div class="flex items-center gap-1.5 p-1 rounded-2xl bg-surface-container-low/90 backdrop-blur-xl overflow-x-auto scrollbar-none shadow-inner">
+<button class="px-3 py-1.5 rounded-xl font-label-md text-label-md font-semibold bg-primary-container text-on-primary shadow-[0_0_12px_rgba(34,211,238,0.25)] whitespace-nowrap">
+          All Active (18)
+        </button>
+<button class="px-3 py-1.5 rounded-xl font-label-md text-label-md text-on-surface-variant hover:text-on-surface whitespace-nowrap transition-colors">
+          High Leverage (5)
+        </button>
+<button class="px-3 py-1.5 rounded-xl font-label-md text-label-md text-on-surface-variant hover:text-on-surface whitespace-nowrap transition-colors">
+          Urgent This Week (4)
+        </button>
+<button class="px-3 py-1.5 rounded-xl font-label-md text-label-md text-on-surface-variant hover:text-on-surface whitespace-nowrap transition-colors">
+          Delegated (3)
+        </button>
+</div>
+<!-- Task List Items -->
+<div class="space-y-space-sm">
+<!-- Task Item 1: Vector Indexing Pipeline -->
+<div class="p-space-md rounded-2xl bg-surface-container-low/75 backdrop-blur-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)] hover:bg-surface-container-low transition-all group flex flex-col gap-space-xs">
+<div class="flex items-start gap-space-sm">
+<input class="mt-1 w-4 h-4 rounded-md accent-primary-container cursor-pointer" type="checkbox"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-sm text-headline-sm text-on-surface group-hover:text-primary transition-colors">
+                  Refactor vector indexing pipeline
+                </span>
+<span class="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold shrink-0">
+                  Critical
+                </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+                Migrate HNSW parameters to improve recall latency under 45ms for dynamic neural clustering.
+              </p>
+</div>
+</div>
+<!-- Bottom Meta & Source Badges -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-space-xs mt-space-xs pl-6">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[15px] text-tertiary">schedule</span>
+<span class="font-label-sm text-label-sm text-tertiary font-medium">Due in 2 days (Oct 23)</span>
+</div>
+<!-- Synapse Tree Source Tag -->
+<a class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/80 text-primary hover:bg-surface-variant transition-colors text-label-sm font-label-sm" href="#">
+<span class="material-symbols-outlined text-[13px]">account_tree</span>
+<span>from Architecture_Spec_v2.pdf</span>
+</a>
+</div>
+</div>
+<!-- Task Item 2: Lease Agreement Clause 14 -->
+<div class="p-space-md rounded-2xl bg-surface-container-low/75 backdrop-blur-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)] hover:bg-surface-container-low transition-all group flex flex-col gap-space-xs">
+<div class="flex items-start gap-space-sm">
+<input class="mt-1 w-4 h-4 rounded-md accent-primary-container cursor-pointer" type="checkbox"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-sm text-headline-sm text-on-surface group-hover:text-primary transition-colors">
+                  Review lease agreement clause 14
+                </span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold shrink-0">
+                  Medium
+                </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+                Verify tenant liability indemnification for autonomous server rack installation.
+              </p>
+</div>
+</div>
+<!-- Bottom Meta & Source Badges -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-space-xs mt-space-xs pl-6">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">schedule</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Due Oct 31</span>
+</div>
+<!-- Synapse Tree Source Tag -->
+<a class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/80 text-secondary hover:bg-surface-variant transition-colors text-label-sm font-label-sm" href="#">
+<span class="material-symbols-outlined text-[13px]">account_tree</span>
+<span>from Legal_Doc.pdf</span>
+</a>
+</div>
+</div>
+<!-- Task Item 3: Compile NeurIPS Workshop Submission -->
+<div class="p-space-md rounded-2xl bg-surface-container-low/75 backdrop-blur-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)] hover:bg-surface-container-low transition-all group flex flex-col gap-space-xs">
+<div class="flex items-start gap-space-sm">
+<input class="mt-1 w-4 h-4 rounded-md accent-primary-container cursor-pointer" type="checkbox"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-sm text-headline-sm text-on-surface group-hover:text-primary transition-colors">
+                  Synthesize NeurIPS paper draft sections 3-5
+                </span>
+<span class="px-2 py-0.5 rounded-full bg-primary-container/20 text-primary font-label-sm text-label-sm font-semibold shrink-0">
+                  High Leverage
+                </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+                Mindgrove compiled 42 reference annotations into cohesive latex paragraphs ready for human audit.
+              </p>
+</div>
+</div>
+<!-- Bottom Meta & Source Badges -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-space-xs mt-space-xs pl-6">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-[15px] text-primary">schedule</span>
+<span class="font-label-sm text-label-sm text-primary">Due Nov 04</span>
+</div>
+<a class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/80 text-tertiary hover:bg-surface-variant transition-colors text-label-sm font-label-sm" href="#">
+<span class="material-symbols-outlined text-[13px]">account_tree</span>
+<span>from Research_Notes_v8</span>
+</a>
+</div>
+</div>
+<!-- Task Item 4: Delegated Synapse Automation -->
+<div class="p-space-md rounded-2xl bg-surface-container-low/50 backdrop-blur-2xl shadow-[0_8px_24px_rgba(0,0,0,0.3)] transition-all flex flex-col gap-space-xs opacity-85">
+<div class="flex items-start gap-space-sm">
+<div class="w-4 h-4 rounded-full bg-primary-container/30 flex items-center justify-center mt-1">
+<span class="w-2 h-2 rounded-full bg-primary-container animate-pulse"></span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-sm text-headline-sm text-on-surface">
+                  Autonomous Web Scrape: Semantic DB Benchmarks
+                </span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm font-semibold shrink-0">
+                  Running Agent
+                </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+                Background thread scraping arXiv &amp; GitHub issues for PGVector 0.7 update benchmarks.
+              </p>
+</div>
+</div>
+<div class="flex items-center justify-between gap-2 pt-space-xs mt-space-xs pl-6">
+<span class="font-label-sm text-label-sm text-primary">78% Complete • ~14 mins remaining</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Autonomous Loop</span>
+</div>
+</div>
+</div>
+<!-- Quick Add Inline Neural Prompt -->
+<div class="relative flex items-center w-full rounded-2xl bg-surface-container-high/60 backdrop-blur-xl p-2 px-4 shadow-inner">
+<span class="material-symbols-outlined text-primary text-[20px] mr-2">add_task</span>
+<input class="w-full bg-transparent border-0 outline-none text-on-surface placeholder:text-on-surface-variant font-body-sm text-body-sm" placeholder="Type a thought or paste context to auto-extract deadline..." type="text"/>
+<button class="px-3 py-1 rounded-xl bg-primary-container text-on-primary font-label-md text-label-md font-semibold hover:bg-primary transition-all">
+          Inject
+        </button>
+</div>
+</section>
+<!-- COLUMN 3: Decision Assistant & Cognitive Tradeoffs -->
+<section class="lg:col-span-3 flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-tertiary-container shadow-[0_0_8px_#ffa6cf]"></span>
+<h2 class="font-headline-md text-headline-md text-on-surface font-semibold">Decision Engine</h2>
+</div>
+<span class="material-symbols-outlined text-tertiary text-[20px]">neurology</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant -mt-2">
+        Dynamic synthesis of architectural and cognitive fork paths.
+      </p>
+<!-- Decision Sandbox Card -->
+<article class="rounded-2xl bg-surface-container-low/85 backdrop-blur-2xl p-space-md shadow-[0_12px_32px_-4px_rgba(0,0,0,0.5)] flex flex-col gap-space-md relative overflow-hidden">
+<!-- Header -->
+<div>
+<div class="flex items-center justify-between mb-1">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary">Active Sandbox</span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
+              Arch Fork
+            </span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold">
+            Adopt Vector DB Provider
+          </h3>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">
+            Pinecone vs Milvus vs pgvector
+          </p>
+</div>
+<!-- Synthesis Matrix Visual -->
+<div class="space-y-space-sm">
+<!-- Metric 1: Latency -->
+<div class="p-3 rounded-xl bg-surface-container/70 backdrop-blur-md">
+<div class="flex items-center justify-between text-on-surface font-label-sm text-label-sm mb-1.5">
+<span>Query Latency (p99)</span>
+<span class="text-primary font-medium">Pinecone (~18ms)</span>
+</div>
+<div class="grid grid-cols-3 gap-1 h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="bg-primary-container rounded-full" title="Pinecone: Excellent"></div>
+<div class="bg-secondary rounded-full" title="pgvector: Moderate"></div>
+<div class="bg-surface-variant rounded-full" title="Milvus: Complex"></div>
+</div>
+</div>
+<!-- Metric 2: Operational Overhead -->
+<div class="p-3 rounded-xl bg-surface-container/70 backdrop-blur-md">
+<div class="flex items-center justify-between text-on-surface font-label-sm text-label-sm mb-1.5">
+<span>Operational Overhead</span>
+<span class="text-secondary font-medium">pgvector (Near Zero)</span>
+</div>
+<div class="grid grid-cols-3 gap-1 h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="bg-secondary rounded-full" title="pgvector: Built into Postgres"></div>
+<div class="bg-surface-variant rounded-full" title="Pinecone: Hosted Cloud"></div>
+<div class="bg-error rounded-full" title="Milvus: High Cluster Ops"></div>
+</div>
+</div>
+<!-- Metric 3: Total Cost at 100k Nodes -->
+<div class="p-3 rounded-xl bg-surface-container/70 backdrop-blur-md">
+<div class="flex items-center justify-between text-on-surface font-label-sm text-label-sm mb-1.5">
+<span>Cost at Current Scale</span>
+<span class="text-tertiary font-medium">pgvector ($0 added)</span>
+</div>
+<div class="grid grid-cols-3 gap-1 h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="bg-tertiary-container rounded-full" title="pgvector: $0/mo"></div>
+<div class="bg-surface-variant rounded-full" title="Milvus: $120/mo infra"></div>
+<div class="bg-error rounded-full" title="Pinecone: $240/mo standard"></div>
+</div>
+</div>
+</div>
+<!-- AI Recommendation Badge & Rationale -->
+<div class="p-3.5 rounded-xl bg-gradient-to-br from-primary-container/15 via-secondary/10 to-surface-container-highest/60 backdrop-blur-lg shadow-sm">
+<div class="flex items-center gap-1.5 text-primary-container font-label-sm text-label-sm font-semibold mb-1">
+<span class="material-symbols-outlined text-[16px]">verified</span>
+<span>Recommendation: pgvector</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface/90 leading-relaxed">
+            Matches your current 100k memory scale with zero extra infra overhead while retaining SQL relational joins for the knowledge tree.
+          </p>
+</div>
+<!-- Action / Commit Button -->
+<div class="flex flex-col gap-2 pt-space-xs">
+<button class="w-full py-2 px-4 rounded-full bg-primary-container text-on-primary font-headline-sm text-label-md font-semibold shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-primary transition-all flex items-center justify-center gap-2">
+<span class="material-symbols-outlined text-[18px]">alt_route</span>
+            Commit Architectural Path
+          </button>
+<button class="w-full py-1.5 px-4 rounded-full bg-surface-container-high/60 text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-colors text-center">
+            Run Benchmark Simulation
+          </button>
+</div>
+</article>
+<!-- Knowledge Visual Card: Bio-Cybernetic Mindgrove Anchor -->
+<div class="relative rounded-2xl bg-surface-container-low/75 backdrop-blur-2xl p-space-md shadow-[0_12px_32px_-4px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col justify-between h-48">
+<div class="absolute inset-0 opacity-40 mix-blend-screen pointer-events-none">
+<img class="w-full h-full object-cover" data-alt="An ethereal 3D sculpture of a translucent bioluminescent cybernetic tree shaped like a human brain, glowing with cyan, violet, and soft pink synaptic light filaments inside dark ambient space, futuristic digital art" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCeH1D-23ftqL-EQfwwdN3-kdmlyuO2VVdki--tEyOIDGal30dXzUeiuOLwr5zZ4OqTCfRpFwg7dwJ6QDPqANMoLtbuysY4uh0uZc3P2V4_shRF9H90Q85YFyDxUu6JXO-0hwZbxyZOq2aRXkwwIobJ6iF10Q30ziS3jEzOKeL9IMEunWIk5z6ouggtmwsV4xQM5bW3o59xPJRaureXAyae4rykh3VqJeHtYZB9uV4Y"/>
+</div>
+<div class="relative z-10 flex items-center justify-between">
+<span class="px-2 py-0.5 rounded-full bg-surface-container-lowest/80 backdrop-blur-md text-primary font-label-sm text-label-sm">
+            Neural Root Active
+          </span>
+<span class="material-symbols-outlined text-primary-container text-[20px]">psychology_alt</span>
+</div>
+<div class="relative z-10">
+<p class="font-headline-sm text-headline-sm text-on-surface font-semibold">Autonomous Synthesis</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant">All commitments tethered to root neurons.</p>
+</div>
+</div>
+</section>
+</div>
+<!-- Interactive JavaScript for micro-interactions & feedback -->
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // Toggle checkboxes with immediate subtle glowing celebration
+      const checkboxes = document.querySelectorAll('input[type="checkbox"]');
+      checkboxes.forEach(cb => {
+        cb.addEventListener('change', (e) => {
+          const card = e.target.closest('div.group');
+          if (card) {
+            if (e.target.checked) {
+              card.style.opacity = '0.45';
+              card.style.transform = 'scale(0.99)';
+            } else {
+              card.style.opacity = '1';
+              card.style.transform = 'none';
+            }
+          }
+        });
+      });
+    });
+  </script>
+</div></main></div></body></html>

@@ -1,0 +1,8 @@
+{
+  "name": "Mindgrove AI",
+  "description": "Mindgrove AI personal knowledge workspace with Mangrove Knowledge Tree, AI Memory Ingestion, Smart Deadlines & Tasks, Decision Assistant, and Semantic Exploration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
