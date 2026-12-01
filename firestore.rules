@@ -1,0 +1,616 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn();
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Personal knowledge',
+        'Documents',
+        'Notes',
+        'People',
+        'Events',
+        'Tasks',
+        'Ideas',
+        'Learning',
+        'Projects'
+      ];
+    }
+
+    function isValidRelationshipType(rel) {
+      return rel in [
+        'Related to',
+        'Depends on',
+        'Part of',
+        'Inspired by',
+        'Supports',
+        'Contradicts'
+      ];
+    }
+
+    function isValidPreferences(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll([
+          'approachingWindowHours',
+          'showOverdueAlerts',
+          'showApproachingAlerts',
+          'showSuggestedDeadlines',
+          'showMemoryInsights',
+          'readAlertIds',
+          'dismissedAlertIds'
+        ])
+        && prefs.keys().hasOnly([
+          'approachingWindowHours',
+          'showOverdueAlerts',
+          'showApproachingAlerts',
+          'showSuggestedDeadlines',
+          'showMemoryInsights',
+          'readAlertIds',
+          'dismissedAlertIds'
+        ])
+        && prefs.approachingWindowHours is number
+        && prefs.approachingWindowHours >= 6
+        && prefs.approachingWindowHours <= 336
+        && prefs.showOverdueAlerts is bool
+        && prefs.showApproachingAlerts is bool
+        && prefs.showSuggestedDeadlines is bool
+        && prefs.showMemoryInsights is bool
+        && prefs.readAlertIds is list
+        && prefs.readAlertIds.size() <= 500
+        && (prefs.readAlertIds.size() == 0 || prefs.readAlertIds[0] is string)
+        && prefs.dismissedAlertIds is list
+        && prefs.dismissedAlertIds.size() <= 500
+        && (prefs.dismissedAlertIds.size() == 0 || prefs.dismissedAlertIds[0] is string);
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'name',
+          'email',
+          'photoURL',
+          'initialized',
+          'migratedFromLocal',
+          'preferences',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'email',
+          'photoURL',
+          'initialized',
+          'migratedFromLocal',
+          'preferences',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.photoURL is string && data.photoURL.size() <= 1000
+        && data.initialized is bool
+        && data.migratedFromLocal is bool
+        && isValidPreferences(data.preferences)
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKnowledgeNode(data, nodeId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'summary',
+          'category',
+          'tags',
+          'linkedMemoryIds',
+          'sourceLabel',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'summary',
+          'category',
+          'tags',
+          'linkedMemoryIds',
+          'sourceLabel',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == nodeId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() <= 3000
+        && data.category is string && isValidCategory(data.category)
+        && data.tags is list && data.tags.size() <= 15 && (data.tags.size() == 0 || data.tags[0] is string)
+        && data.linkedMemoryIds is list && data.linkedMemoryIds.size() <= 20 && (data.linkedMemoryIds.size() == 0 || data.linkedMemoryIds[0] is string)
+        && data.sourceLabel is string && data.sourceLabel.size() <= 240
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNodeConnection(data, connectionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'fromNodeId',
+          'toNodeId',
+          'relationshipType',
+          'reason',
+          'sharedEntities',
+          'score',
+          'isAiGenerated',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'fromNodeId',
+          'toNodeId',
+          'relationshipType',
+          'reason',
+          'sharedEntities',
+          'score',
+          'isAiGenerated',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == connectionId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.fromNodeId is string && isValidId(data.fromNodeId)
+        && data.toNodeId is string && isValidId(data.toNodeId)
+        && data.fromNodeId != data.toNodeId
+        && data.relationshipType is string && isValidRelationshipType(data.relationshipType)
+        && data.reason is string && data.reason.size() <= 500
+        && data.sharedEntities is list && data.sharedEntities.size() <= 10 && (data.sharedEntities.size() == 0 || data.sharedEntities[0] is string)
+        && data.score is number && data.score >= 0 && data.score <= 1
+        && data.isAiGenerated is bool
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, memoryId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'category',
+          'sourceType',
+          'sourceLabel',
+          'sourceUrl',
+          'mimeType',
+          'storagePath',
+          'downloadUrl',
+          'fileSize',
+          'summary',
+          'rawContent',
+          'topics',
+          'people',
+          'dates',
+          'embedding',
+          'hasEmbedding',
+          'isSeededExample',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'category',
+          'sourceType',
+          'sourceLabel',
+          'sourceUrl',
+          'mimeType',
+          'storagePath',
+          'downloadUrl',
+          'fileSize',
+          'summary',
+          'rawContent',
+          'topics',
+          'people',
+          'dates',
+          'embedding',
+          'hasEmbedding',
+          'isSeededExample',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == memoryId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.category is string && isValidCategory(data.category)
+        && data.sourceType in ['pdf', 'txt', 'docx', 'note', 'image', 'url', 'youtube']
+        && data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 240
+        && data.sourceUrl is string && data.sourceUrl.size() <= 2000
+        && data.mimeType is string && data.mimeType.size() <= 120
+        && data.storagePath is string && data.storagePath.size() <= 500
+        && data.downloadUrl is string && data.downloadUrl.size() <= 2000
+        && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 10485760
+        && data.summary is string && data.summary.size() <= 3000
+        && data.rawContent is string && data.rawContent.size() <= 120000
+        && data.topics is list && data.topics.size() <= 12 && (data.topics.size() == 0 || data.topics[0] is string)
+        && data.people is list && data.people.size() <= 12 && (data.people.size() == 0 || data.people[0] is string)
+        && data.dates is list && data.dates.size() <= 12 && (data.dates.size() == 0 || data.dates[0] is string)
+        && data.embedding is list && data.embedding.size() <= 4096 && (data.embedding.size() == 0 || data.embedding[0] is number)
+        && data.hasEmbedding is bool
+        && data.isSeededExample is bool
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeadlineSuggestion(data, deadlineId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'dueDate',
+          'rawDateText',
+          'sourceMemoryId',
+          'sourceTitle',
+          'contextQuote',
+          'confidence',
+          'isAmbiguous',
+          'ambiguityNote',
+          'status',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'dueDate',
+          'rawDateText',
+          'sourceMemoryId',
+          'sourceTitle',
+          'contextQuote',
+          'confidence',
+          'isAmbiguous',
+          'ambiguityNote',
+          'status',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == deadlineId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64))
+        && data.rawDateText is string && data.rawDateText.size() <= 120
+        && data.sourceMemoryId is string && data.sourceMemoryId.size() <= 128
+        && data.sourceTitle is string && data.sourceTitle.size() <= 240
+        && data.contextQuote is string && data.contextQuote.size() <= 500
+        && data.confidence in ['high', 'medium', 'low']
+        && data.isAmbiguous is bool
+        && data.ambiguityNote is string && data.ambiguityNote.size() <= 300
+        && data.status in ['pending', 'approved', 'dismissed']
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, taskId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'description',
+          'category',
+          'priority',
+          'dueDate',
+          'completed',
+          'completedAt',
+          'sourceMemoryId',
+          'sourceLabel',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'description',
+          'category',
+          'priority',
+          'dueDate',
+          'completed',
+          'completedAt',
+          'sourceMemoryId',
+          'sourceLabel',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == taskId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 1200
+        && data.category is string && isValidCategory(data.category)
+        && data.priority in ['Critical', 'High', 'Medium', 'Low']
+        && (data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 64))
+        && data.completed is bool
+        && (data.completedAt == null || (data.completedAt is string && data.completedAt.size() <= 64))
+        && (data.sourceMemoryId == null || (data.sourceMemoryId is string && data.sourceMemoryId.size() <= 128))
+        && data.sourceLabel is string && data.sourceLabel.size() <= 240
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDecision(data, decisionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'context',
+          'priorities',
+          'options',
+          'usedMemoryIds',
+          'usedMemoryTitles',
+          'recommendedOption',
+          'rationale',
+          'optionBreakdown',
+          'uncertaintiesAndTradeoffs',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'context',
+          'priorities',
+          'options',
+          'usedMemoryIds',
+          'usedMemoryTitles',
+          'recommendedOption',
+          'rationale',
+          'optionBreakdown',
+          'uncertaintiesAndTradeoffs',
+          'originalCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id) && data.id == decisionId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.context is string && data.context.size() <= 2500
+        && data.priorities is list && data.priorities.size() <= 12 && (data.priorities.size() == 0 || data.priorities[0] is string)
+        && data.options is list && data.options.size() <= 10 && (data.options.size() == 0 || data.options[0] is string)
+        && data.usedMemoryIds is list && data.usedMemoryIds.size() <= 12 && (data.usedMemoryIds.size() == 0 || data.usedMemoryIds[0] is string)
+        && data.usedMemoryTitles is list && data.usedMemoryTitles.size() <= 12 && (data.usedMemoryTitles.size() == 0 || data.usedMemoryTitles[0] is string)
+        && data.recommendedOption is string && data.recommendedOption.size() <= 240
+        && data.rationale is string && data.rationale.size() <= 4000
+        && data.optionBreakdown is list && data.optionBreakdown.size() <= 10 && (data.optionBreakdown.size() == 0 || data.optionBreakdown[0] is map)
+        && data.uncertaintiesAndTradeoffs is list && data.uncertaintiesAndTradeoffs.size() <= 15 && (data.uncertaintiesAndTradeoffs.size() == 0 || data.uncertaintiesAndTradeoffs[0] is string)
+        && data.originalCreatedAt is string && data.originalCreatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. User Root Document (PII isolated strictly to owner)
+    match /users/{userId} {
+      allow list: if false;
+      allow get: if isOwner(userId) && isValidId(userId) && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().originalCreatedAt == existing().originalCreatedAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['preferences', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'migratedFromLocal', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Knowledge Tree Nodes
+      match /nodes/{nodeId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(nodeId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(nodeId)
+          && isValidKnowledgeNode(incoming(), nodeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(nodeId)
+          && isValidKnowledgeNode(incoming(), nodeId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().originalCreatedAt == existing().originalCreatedAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'category', 'tags', 'linkedMemoryIds', 'sourceLabel', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(nodeId);
+      }
+
+      // Node Relationships / Connections
+      match /connections/{connectionId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(connectionId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(connectionId)
+          && isValidNodeConnection(incoming(), connectionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(connectionId)
+          && isValidNodeConnection(incoming(), connectionId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().fromNodeId == existing().fromNodeId
+          && incoming().toNodeId == existing().toNodeId
+          && incoming().createdAt == existing().createdAt
+          && incoming().originalCreatedAt == existing().originalCreatedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['relationshipType', 'reason', 'sharedEntities', 'score', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(connectionId);
+      }
+
+      // AI Memories
+      match /memories/{memoryId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(memoryId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(memoryId)
+          && isValidMemory(incoming(), memoryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(memoryId)
+          && isValidMemory(incoming(), memoryId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().originalCreatedAt == existing().originalCreatedAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'category', 'topics', 'people', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['storagePath', 'downloadUrl', 'fileSize', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(memoryId);
+      }
+
+      // Smart Deadline Suggestions (Terminal State Locked once approved/dismissed)
+      match /deadlines/{deadlineId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(deadlineId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(deadlineId)
+          && isValidDeadlineSuggestion(incoming(), deadlineId)
+          && incoming().status == 'pending'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(deadlineId)
+          && isValidDeadlineSuggestion(incoming(), deadlineId)
+          && existing().status == 'pending'
+          && incoming().status in ['approved', 'dismissed']
+          && incoming().ownerId == existing().ownerId
+          && incoming().sourceMemoryId == existing().sourceMemoryId
+          && incoming().createdAt == existing().createdAt
+          && incoming().originalCreatedAt == existing().originalCreatedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'dueDate', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(deadlineId);
+      }
+
+      // Tasks
+      match /tasks/{taskId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(taskId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), taskId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), taskId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().originalCreatedAt == existing().originalCreatedAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'priority', 'dueDate', 'sourceMemoryId', 'sourceLabel', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(taskId);
+      }
+
+      // Decision Records
+      match /decisions/{decisionId} {
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow get: if isOwner(userId) && isValidId(decisionId) && (resource == null || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(decisionId)
+          && isValidDecision(incoming(), decisionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(decisionId);
+      }
+    }
+  }
+}

@@ -1,7 +1,14 @@
 import React from 'react';
-import { Calendar, Info, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { Calendar, CheckCircle2, Info, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { useMindgrove } from '../context/MindgroveContext';
 
 export const IntegrationsView: React.FC = () => {
+  const { user, firebaseUser } = useMindgrove();
+  const isSignedIn = Boolean(firebaseUser && user);
+  const isGoogleSignedIn = Boolean(
+    firebaseUser?.providerData?.some((p) => p.providerId === 'google.com')
+  );
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
       <div>
@@ -12,37 +19,56 @@ export const IntegrationsView: React.FC = () => {
         </p>
       </div>
 
-      <div className="mg-glass-elevated flex items-start gap-3 rounded-2xl border border-[#FFC66D]/35 bg-[#FFC66D]/8 p-4">
-        <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#FFC66D]" />
+      <div className="mg-glass-elevated flex items-start gap-3 rounded-2xl border border-[#45DDF5]/30 bg-[#45DDF5]/8 p-4">
+        <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#45DDF5]" />
         <div className="text-xs leading-relaxed text-[#C4B8D8]">
-          <strong className="text-[#F7F2FF]">Firebase &amp; Google OAuth setup was declined.</strong>{' '}
-          Because Google project provisioning was skipped, Google Sign-In, Gmail, and Google
-          Calendar are currently <strong className="text-[#FFC66D]">Not Connected</strong>. Mindgrove
-          never simulates external connections or displays fake inbox/calendar data. All core AI
-          Memory, Mangrove Knowledge Tree, Semantic RAG Search, Smart Deadlines, Task Manager, and
-          Decision Assistant features remain fully active locally.
+          <strong className="text-[#F7F2FF]">
+            Firebase Authentication is separate from Google Workspace APIs.
+          </strong>{' '}
+          Signing in with Google or Email &amp; Password authenticates your Mindgrove Cloud identity
+          and isolates your Firestore &amp; Storage workspace—it does{' '}
+          <strong className="text-[#F7F2FF]">not</strong> grant Gmail or Google Calendar permissions.
+          Workspace integrations remain <strong className="text-[#FFC66D]">Not Connected</strong>{' '}
+          until explicitly authorized.
         </div>
       </div>
 
       <div className="grid gap-5 md:grid-cols-3">
-        {/* Google Sign-In Identity */}
+        {/* Account Identity */}
         <div className="mg-glass flex flex-col justify-between rounded-3xl p-6">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#755B91]/35 bg-[#100B1C]">
                 <ShieldCheck className="h-5 w-5 text-[#45DDF5]" />
               </div>
-              <span className="rounded-full border border-[#755B91]/40 bg-[#100B1C] px-2.5 py-1 text-[11px] font-medium text-[#9185A5]">
-                Not Connected
-              </span>
+              {isSignedIn ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#55D6A5]/40 bg-[#55D6A5]/15 px-2.5 py-1 text-[11px] font-medium text-[#55D6A5]">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Connected
+                </span>
+              ) : (
+                <span className="rounded-full border border-[#755B91]/40 bg-[#100B1C] px-2.5 py-1 text-[11px] font-medium text-[#9185A5]">
+                  Not Connected
+                </span>
+              )}
             </div>
-            <h2 className="mt-4 text-lg font-bold text-[#F7F2FF]">Google Sign-In</h2>
+            <h2 className="mt-4 text-lg font-bold text-[#F7F2FF]">
+              {isGoogleSignedIn ? 'Google Sign-In' : 'Mindgrove Account'}
+            </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-[#C4B8D8]">
-              Identity authentication via Firebase Auth for cross-device cloud access.
+              Identity authentication via Firebase Auth (
+              {isGoogleSignedIn ? 'Google provider' : 'Email & Password'}) for cross-device Cloud
+              Firestore &amp; Storage sync.
             </p>
           </div>
-          <div className="mt-5 rounded-xl border border-[#755B91]/25 bg-[#100B1C]/80 p-3 text-[11px] text-[#9185A5]">
-            Active session uses local account authentication instead.
+          <div className="mt-5 rounded-xl border border-[#755B91]/25 bg-[#100B1C]/80 p-3 text-[11px] text-[#C4B8D8]">
+            {isSignedIn ? (
+              <span>
+                Signed in as <strong className="text-[#F7F2FF]">{user?.email}</strong>
+              </span>
+            ) : (
+              <span className="text-[#9185A5]">Sign in on the Welcome screen.</span>
+            )}
           </div>
         </div>
 
@@ -65,7 +91,10 @@ export const IntegrationsView: React.FC = () => {
           </div>
           <div className="mt-5 flex items-center gap-2 rounded-xl border border-[#755B91]/25 bg-[#100B1C]/80 p-3 text-[11px] text-[#9185A5]">
             <Lock className="h-3.5 w-3.5 shrink-0 text-[#9185A5]" />
-            <span>Requires Google Workspace OAuth authorization. Never sends or deletes mail automatically.</span>
+            <span>
+              Requires separate Google Workspace OAuth authorization. Never requested during basic
+              Google Sign-In.
+            </span>
           </div>
         </div>
 
@@ -88,7 +117,10 @@ export const IntegrationsView: React.FC = () => {
           </div>
           <div className="mt-5 flex items-center gap-2 rounded-xl border border-[#755B91]/25 bg-[#100B1C]/80 p-3 text-[11px] text-[#9185A5]">
             <Lock className="h-3.5 w-3.5 shrink-0 text-[#9185A5]" />
-            <span>Requires Google Workspace OAuth authorization. Event edits always require confirmation.</span>
+            <span>
+              Requires separate Google Workspace OAuth authorization. Event edits always require
+              confirmation.
+            </span>
           </div>
         </div>
       </div>

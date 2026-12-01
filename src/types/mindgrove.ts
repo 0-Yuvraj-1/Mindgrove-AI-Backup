@@ -33,13 +33,58 @@ export const KNOWLEDGE_CATEGORIES: KnowledgeCategory[] = [
   'Projects',
 ];
 
-export type MemorySourceType = 'pdf' | 'txt' | 'note' | 'image' | 'url' | 'youtube';
+export type RelationshipType =
+  | 'Related to'
+  | 'Depends on'
+  | 'Part of'
+  | 'Inspired by'
+  | 'Supports'
+  | 'Contradicts';
+
+export const RELATIONSHIP_TYPES: RelationshipType[] = [
+  'Related to',
+  'Depends on',
+  'Part of',
+  'Inspired by',
+  'Supports',
+  'Contradicts',
+];
+
+export type MemorySourceType = 'pdf' | 'txt' | 'docx' | 'note' | 'image' | 'url' | 'youtube';
+
+export type UploadStage =
+  | 'preparing'
+  | 'uploading'
+  | 'uploaded'
+  | 'analysing'
+  | 'extracting'
+  | 'creating_nodes'
+  | 'saving'
+  | 'completed'
+  | 'error';
+
+export interface UploadProgressState {
+  stage: UploadStage;
+  progress: number;
+  label: string;
+  detail?: string;
+  error?: string;
+}
+
+export interface RootAttachmentOptions {
+  title?: string;
+  category?: KnowledgeCategory;
+  tags?: string[];
+  attachedRootIds?: string[];
+  relationshipType?: RelationshipType;
+}
 
 export interface MemoryConnection {
   targetMemoryId: string;
   reason: string;
   score: number;
   sharedEntities: string[];
+  relationshipType?: RelationshipType;
 }
 
 export interface MemoryItem {
@@ -50,6 +95,9 @@ export interface MemoryItem {
   sourceLabel: string;
   sourceUrl?: string;
   mimeType?: string;
+  storagePath?: string;
+  downloadUrl?: string;
+  fileSize?: number;
   summary: string;
   rawContent: string;
   topics: string[];
@@ -57,8 +105,33 @@ export interface MemoryItem {
   dates: string[];
   connections: MemoryConnection[];
   hasEmbedding: boolean;
+  embedding?: number[];
   createdAt: string;
   isSeededExample?: boolean;
+}
+
+export interface KnowledgeNodeRecord {
+  id: string;
+  title: string;
+  summary: string;
+  category: KnowledgeCategory;
+  tags: string[];
+  linkedMemoryIds: string[];
+  sourceLabel: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface NodeConnectionRecord {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+  relationshipType: RelationshipType;
+  reason: string;
+  sharedEntities: string[];
+  score: number;
+  isAiGenerated: boolean;
+  createdAt: string;
 }
 
 export interface DeadlineSuggestion {
@@ -133,12 +206,16 @@ export interface UserProfile {
   id: string;
   name: string;
   email: string;
+  photoURL?: string;
+  migratedFromLocal?: boolean;
   createdAt: string;
 }
 
 export interface WorkspaceSnapshot {
   user: UserProfile;
   memories: MemoryItem[];
+  nodes: KnowledgeNodeRecord[];
+  nodeConnections: NodeConnectionRecord[];
   deadlineSuggestions: DeadlineSuggestion[];
   tasks: TaskItem[];
   decisions: DecisionRecord[];

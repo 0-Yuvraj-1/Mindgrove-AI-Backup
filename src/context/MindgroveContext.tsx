@@ -4,17 +4,60 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { api, deriveWorkspaceAlerts } from '../lib/api';
+import {
+  auth,
+  formatFirebaseAuthError,
+  registerWithEmailPassword,
+  sendPasswordReset,
+  signInWithEmailPassword,
+  signInWithGoogle,
+  signOutFirebase,
+} from '../lib/firebase';
+import {
+  createKnowledgeNodeInFirestore,
+  createNodeConnectionInFirestore,
+  createTaskInFirestore,
+  deleteDecisionInFirestore,
+  deleteKnowledgeNodeInFirestore,
+  deleteMemoryAttachment,
+  deleteMemoryInFirestore,
+  deleteNodeConnectionInFirestore,
+  deleteTaskInFirestore,
+  ensureUserWorkspaceInitialized,
+  generateRecordId,
+  importLegacyWorkspaceToFirestore,
+  isFirebaseStorageAvailable,
+  MAX_UPLOAD_SIZE_BYTES,
+  resolveDeadlineInFirestore,
+  resolveSupportedFileContentType,
+  saveDecisionInFirestore,
+  saveMemoryAndConnectionsInFirestore,
+  subscribeWorkspaceSnapshot,
+  updateKnowledgeNodeInFirestore,
+  updateMemoryMetadataInFirestore,
+  updatePreferencesInFirestore,
+  updateTaskInFirestore,
+  updateUserNameInFirestore,
+  uploadMemoryAttachment,
+} from '../lib/firestoreStore';
 import type {
   AppRoute,
   DerivedAlert,
   KnowledgeCategory,
+  KnowledgeNodeRecord,
   MemoryItem,
+  NodeConnectionRecord,
+  RelationshipType,
+  RootAttachmentOptions,
   SearchResultResponse,
   TaskItem,
   TaskPriority,
+  UploadProgressState,
   UserProfile,
   WorkspacePreferences,
   WorkspaceSnapshot,
@@ -30,7 +73,9 @@ interface ConfirmRequest {
 
 interface MindgroveContextValue {
   user: UserProfile | null;
+  firebaseUser: User | null;
   authLoading: boolean;
+  authError: string | null;
   workspace: WorkspaceSnapshot | null;
   route: AppRoute;
   setRoute: (route: AppRoute) => void;
@@ -42,6 +87,7 @@ interface MindgroveContextValue {
   quickCaptureOpen: boolean;
   setQuickCaptureOpen: (open: boolean) => void;
   geminiConfigured: boolean;
+  storageConfigured: boolean;
   alerts: DerivedAlert[];
   unreadAlertCount: number;
   lastSearchResult: SearchResultResponse | null;
@@ -51,24 +97,66 @@ interface MindgroveContextValue {
   toast: { message: string; tone: 'info' | 'success' | 'danger' } | null;
   showToast: (message: string, tone?: 'info' | 'success' | 'danger') => void;
 
-  login: (email: string, password: string) => Promise<void>;
-  register: (
-    name: string,
-    email: string,
-    password: string,
-    seedStarterKnowledge: boolean
-  ) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
+  migrateLegacyLocalAccount: (email: string, password: string) => Promise<{ importedCount: number }>;
 
-  ingestText: (payload: {
-    title?: string;
-    content: string;
-    sourceLabel?: string;
-    category?: KnowledgeCategory;
-  }) => Promise<MemoryItem>;
-  ingestUrl: (payload: { url: string; mode?: 'web' | 'youtube' }) => Promise<MemoryItem>;
-  ingestFile: (file: File) => Promise<MemoryItem>;
+  ingestText: (
+    payload: RootAttachmentOptions & {
+      content: string;
+      sourceLabel?: string;
+    }
+  ) => Promise<MemoryItem>;
+  ingestUrl: (
+    payload: RootAttachmentOptions & { url: string; mode?: 'web' | 'youtube' }
+  ) => Promise<MemoryItem>;
+  ingestFile: (
+    file: File,
+    onProgress?: (progress: UploadProgressState) => void,
+    options?: RootAttachmentOptions
+  ) => Promise<MemoryItem>;
   deleteMemory: (id: string) => Promise<void>;
+  updateMemoryMetadata: (
+    memoryId: string,
+    patch: {
+      title: string;
+      summary: string;
+      category: KnowledgeCategory;
+      topics: string[];
+      people?: string[];
+    }
+  ) => Promise<void>;
+
+  createKnowledgeNode: (payload: {
+    title: string;
+    summary: string;
+    category: KnowledgeCategory;
+    tags: string[];
+    linkedMemoryIds?: string[];
+    sourceLabel?: string;
+  }) => Promise<KnowledgeNodeRecord>;
+  updateKnowledgeNode: (
+    nodeId: string,
+    patch: {
+      title: string;
+      summary: string;
+      category: KnowledgeCategory;
+      tags: string[];
+      linkedMemoryIds?: string[];
+      sourceLabel?: string;
+    }
+  ) => Promise<void>;
+  deleteKnowledgeNode: (nodeId: string) => Promise<void>;
+  createNodeConnection: (payload: {
+    fromNodeId: string;
+    toNodeId: string;
+    relationshipType: RelationshipType;
+    reason?: string;
+  }) => Promise<NodeConnectionRecord>;
+  deleteNodeConnection: (connectionId: string) => Promise<void>;
 
   runSearch: (query: string) => Promise<SearchResultResponse>;
   resolveDeadline: (
@@ -111,20 +199,28 @@ interface MindgroveContextValue {
 const MindgroveContext = createContext<MindgroveContextValue | null>(null);
 
 export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [route, setRoute] = useState<AppRoute>('knowledge-tree');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [recentNodeId, setRecentNodeId] = useState<string | null>(null);
   const [viewingMemoryId, setViewingMemoryId] = useState<string | null>(null);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [geminiConfigured, setGeminiConfigured] = useState(true);
+  const [storageConfigured, setStorageConfigured] = useState(true);
   const [lastSearchResult, setLastSearchResult] = useState<SearchResultResponse | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [toast, setToast] = useState<{
     message: string;
     tone: 'info' | 'success' | 'danger';
   } | null>(null);
+
+  const workspaceRef = useRef<WorkspaceSnapshot | null>(null);
+  workspaceRef.current = workspace;
+  const pendingProfileNameRef = useRef<string | null>(null);
+  const activeFileUploadRef = useRef(false);
 
   const showToast = useCallback(
     (message: string, tone: 'info' | 'success' | 'danger' = 'info') => {
@@ -144,23 +240,12 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (async () => {
       try {
         const health = await api.health();
-        if (active) setGeminiConfigured(health.geminiConfigured);
+        if (active) {
+          setGeminiConfigured(health.geminiConfigured);
+          setStorageConfigured(Boolean(health.storageConfigured));
+        }
       } catch {
         // Ignore transient health check error
-      }
-      try {
-        const snap = await api.getWorkspace();
-        if (active) {
-          setWorkspace(snap);
-          setRoute('knowledge-tree');
-        }
-      } catch {
-        if (active) {
-          setWorkspace(null);
-          setRoute('welcome');
-        }
-      } finally {
-        if (active) setAuthLoading(false);
       }
     })();
     return () => {
@@ -168,107 +253,553 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, []);
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const snap = await api.login({ email, password });
-      setWorkspace(snap);
-      setSelectedNodeId(null);
+  useEffect(() => {
+    let unsubscribeSnapshot: (() => void) | null = null;
+    let active = true;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+
+      if (!active) return;
+
+      if (!fbUser) {
+        setFirebaseUser(null);
+        setWorkspace(null);
+        setSelectedNodeId(null);
+        setLastSearchResult(null);
+        setRoute('welcome');
+        setAuthLoading(false);
+        return;
+      }
+
+      setAuthLoading(true);
+      setAuthError(null);
+      setFirebaseUser(fbUser);
+
+      try {
+        const preferredName = pendingProfileNameRef.current || undefined;
+        pendingProfileNameRef.current = null;
+        await ensureUserWorkspaceInitialized(
+          fbUser,
+          async () => {
+            try {
+              const res = await api.exportLegacyByVerifiedEmail();
+              return res.found ? res.workspace : null;
+            } catch {
+              return null;
+            }
+          },
+          preferredName
+        );
+
+        if (!active) return;
+
+        unsubscribeSnapshot = subscribeWorkspaceSnapshot(fbUser.uid, fbUser, (snap) => {
+          if (!active) return;
+          setWorkspace(snap);
+          setAuthLoading(false);
+        });
+
+        setRoute((prev) => (prev === 'welcome' ? 'knowledge-tree' : prev));
+      } catch (err) {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : 'Unable to initialize your Cloud workspace.';
+        setAuthError(msg);
+        setAuthLoading(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribeAuth();
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+    };
+  }, []);
+
+  const loginWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    try {
+      const user = await signInWithGoogle();
       setRoute('knowledge-tree');
-      showToast(`Welcome back to Mindgrove, ${snap.user.name}.`, 'success');
+      showToast(
+        `Welcome to Mindgrove, ${user.displayName || user.email || 'Explorer'}.`,
+        'success'
+      );
+    } catch (err) {
+      const message = formatFirebaseAuthError(err);
+      setAuthError(message);
+      throw new Error(message);
+    }
+  }, [showToast]);
+
+  const loginWithEmail = useCallback(
+    async (email: string, password: string) => {
+      setAuthError(null);
+      try {
+        const user = await signInWithEmailPassword(email, password);
+        setRoute('knowledge-tree');
+        showToast(
+          `Welcome back to Mindgrove, ${user.displayName || user.email || 'Explorer'}.`,
+          'success'
+        );
+      } catch (err) {
+        const message = formatFirebaseAuthError(err);
+        setAuthError(message);
+        throw new Error(message);
+      }
     },
     [showToast]
   );
 
-  const register = useCallback(
-    async (
-      name: string,
-      email: string,
-      password: string,
-      seedStarterKnowledge: boolean
-    ) => {
-      const snap = await api.register({ name, email, password, seedStarterKnowledge });
-      setWorkspace(snap);
-      setSelectedNodeId(null);
-      setRoute('knowledge-tree');
-      showToast('Your Mindgrove knowledge network is ready.', 'success');
+  const registerWithEmail = useCallback(
+    async (name: string, email: string, password: string) => {
+      setAuthError(null);
+      const trimmedName = name.trim();
+      pendingProfileNameRef.current = trimmedName || null;
+      try {
+        const user = await registerWithEmailPassword(trimmedName, email, password);
+        setRoute('knowledge-tree');
+        showToast(
+          `Welcome to Mindgrove, ${trimmedName || user.email || 'Explorer'}.`,
+          'success'
+        );
+      } catch (err) {
+        pendingProfileNameRef.current = null;
+        const message = formatFirebaseAuthError(err);
+        setAuthError(message);
+        throw new Error(message);
+      }
     },
     [showToast]
   );
+
+  const resetPassword = useCallback(async (email: string) => {
+    setAuthError(null);
+    try {
+      await sendPasswordReset(email);
+    } catch (err) {
+      const message = formatFirebaseAuthError(err);
+      throw new Error(message);
+    }
+  }, []);
 
   const logout = useCallback(async () => {
-    await api.logout();
+    await signOutFirebase();
+    try {
+      await api.logout();
+    } catch {
+      // Ignore legacy cookie clear error
+    }
     setWorkspace(null);
+    setFirebaseUser(null);
     setSelectedNodeId(null);
     setLastSearchResult(null);
     setRoute('welcome');
   }, []);
 
-  const handleIngestSuccess = useCallback(
-    (res: {
-      memory: MemoryItem;
-      createdSuggestions: WorkspaceSnapshot['deadlineSuggestions'];
-      snapshot: WorkspaceSnapshot;
-    }) => {
-      setWorkspace(res.snapshot);
-      setRecentNodeId(res.memory.id);
-      setSelectedNodeId(res.memory.id);
-      setTimeout(() => {
-        setRecentNodeId((prev) => (prev === res.memory.id ? null : prev));
-      }, 4500);
-      const dlCount = res.createdSuggestions.length;
+  const migrateLegacyLocalAccount = useCallback(
+    async (email: string, password: string) => {
+      if (!firebaseUser) throw new Error('Sign in first.');
+      const res = await api.exportLegacyWithCredentials({ email, password });
+      if (!res.found || !res.workspace) {
+        throw new Error('No legacy local workspace data was found for that account.');
+      }
+      const result = await importLegacyWorkspaceToFirestore(firebaseUser.uid, res.workspace);
       showToast(
-        dlCount > 0
-          ? `Rooted "${res.memory.title}" (${dlCount} deadline suggestion${dlCount === 1 ? '' : 's'} detected).`
-          : `Rooted "${res.memory.title}" into ${res.memory.category}.`,
+        result.importedCount > 0
+          ? `Safely migrated ${result.importedCount} local item(s) to Cloud Firestore.`
+          : 'All items from that legacy account are already present in your Cloud workspace.',
         'success'
       );
-      return res.memory;
+      return result;
     },
-    [showToast]
+    [firebaseUser, showToast]
   );
 
+  const requireSignedInUid = useCallback((): string => {
+    if (!firebaseUser) {
+      throw new Error('Please sign in to continue.');
+    }
+    return firebaseUser.uid;
+  }, [firebaseUser]);
+
+  const pulseRecentNode = useCallback((nodeId: string) => {
+    setRecentNodeId(nodeId);
+    setSelectedNodeId(nodeId);
+    setTimeout(() => {
+      setRecentNodeId((prev) => (prev === nodeId ? null : prev));
+    }, 4500);
+  }, []);
+
   const ingestText = useCallback(
-    async (payload: {
-      title?: string;
-      content: string;
-      sourceLabel?: string;
-      category?: KnowledgeCategory;
-    }) => {
-      const res = await api.ingestText(payload);
-      return handleIngestSuccess(res);
+    async (
+      payload: RootAttachmentOptions & {
+        content: string;
+        sourceLabel?: string;
+      }
+    ) => {
+      const uid = requireSignedInUid();
+      const existingMemories = workspaceRef.current?.memories || [];
+      const existingNodes = workspaceRef.current?.nodes || [];
+      const extracted = await api.extractTextAi({
+        ...payload,
+        existingMemories,
+        existingNodes,
+      });
+
+      await saveMemoryAndConnectionsInFirestore(
+        uid,
+        extracted.memory,
+        extracted.createdConnections,
+        extracted.createdSuggestions
+      );
+
+      pulseRecentNode(extracted.memory.id);
+      const dlCount = extracted.createdSuggestions.length;
+      const rootCount = extracted.createdConnections.length;
+      showToast(
+        dlCount > 0
+          ? `Rooted "${extracted.memory.title}" (${dlCount} deadline suggestion${dlCount === 1 ? '' : 's'} detected).`
+          : `Rooted "${extracted.memory.title}" into ${extracted.memory.category}${rootCount > 0 ? ` (${rootCount} connection${rootCount === 1 ? '' : 's'})` : ''}.`,
+        'success'
+      );
+      return extracted.memory;
     },
-    [handleIngestSuccess]
+    [requireSignedInUid, pulseRecentNode, showToast]
   );
 
   const ingestUrl = useCallback(
-    async (payload: { url: string; mode?: 'web' | 'youtube' }) => {
-      const res = await api.ingestUrl(payload);
-      return handleIngestSuccess(res);
+    async (payload: RootAttachmentOptions & { url: string; mode?: 'web' | 'youtube' }) => {
+      const uid = requireSignedInUid();
+      const existingMemories = workspaceRef.current?.memories || [];
+      const existingNodes = workspaceRef.current?.nodes || [];
+      const extracted = await api.extractUrlAi({
+        ...payload,
+        existingMemories,
+        existingNodes,
+      });
+
+      await saveMemoryAndConnectionsInFirestore(
+        uid,
+        extracted.memory,
+        extracted.createdConnections,
+        extracted.createdSuggestions
+      );
+
+      pulseRecentNode(extracted.memory.id);
+      const dlCount = extracted.createdSuggestions.length;
+      const rootCount = extracted.createdConnections.length;
+      showToast(
+        dlCount > 0
+          ? `Rooted "${extracted.memory.title}" (${dlCount} deadline suggestion${dlCount === 1 ? '' : 's'} detected).`
+          : `Rooted "${extracted.memory.title}" into ${extracted.memory.category}${rootCount > 0 ? ` (${rootCount} connection${rootCount === 1 ? '' : 's'})` : ''}.`,
+        'success'
+      );
+      return extracted.memory;
     },
-    [handleIngestSuccess]
+    [requireSignedInUid, pulseRecentNode, showToast]
   );
 
   const ingestFile = useCallback(
-    async (file: File) => {
-      const res = await api.ingestFile(file);
-      return handleIngestSuccess(res);
+    async (
+      file: File,
+      onProgress?: (progress: UploadProgressState) => void,
+      options?: RootAttachmentOptions
+    ) => {
+      if (activeFileUploadRef.current) {
+        throw new Error('Another file upload is already in progress. Please wait for it to finish.');
+      }
+      activeFileUploadRef.current = true;
+
+      const emitProgress = (state: UploadProgressState) => {
+        onProgress?.(state);
+      };
+
+      let storageMeta: { storagePath: string; downloadUrl: string; fileSize: number } | null = null;
+      let memoryId = '';
+      let uid = '';
+      try {
+        uid = requireSignedInUid();
+        const existingMemories = workspaceRef.current?.memories || [];
+        const existingNodes = workspaceRef.current?.nodes || [];
+
+        emitProgress({
+          stage: 'preparing',
+          progress: 8,
+          label: 'Preparing file',
+          detail: `Validating ${file.name}...`,
+        });
+
+        resolveSupportedFileContentType(file);
+        if (file.size <= 0) {
+          throw new Error('The selected file is empty (0 bytes).');
+        }
+        if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+          throw new Error('File exceeds the 10 MB maximum upload limit.');
+        }
+
+        memoryId = generateRecordId('mem');
+
+        emitProgress({
+          stage: 'uploading',
+          progress: 16,
+          label: 'Uploading file',
+          detail: 'Checking cloud storage availability...',
+        });
+
+        const cloudStorageReady = await isFirebaseStorageAvailable();
+        if (cloudStorageReady) {
+          try {
+            storageMeta = await uploadMemoryAttachment(
+              uid,
+              memoryId,
+              file,
+              (pct) => {
+                emitProgress({
+                  stage: 'uploading',
+                  progress: Math.round(16 + pct * 0.3),
+                  label: `Uploading file (${pct}%)`,
+                  detail: 'Uploading attachment to Firebase Storage...',
+                });
+              },
+              10000
+            );
+          } catch (storageErr) {
+            console.warn(
+              'Firebase Storage unavailable or rejected upload; falling back to Mindgrove Attachment Vault:',
+              storageErr
+            );
+            storageMeta = null;
+          }
+        }
+
+        if (!storageMeta) {
+          emitProgress({
+            stage: 'uploading',
+            progress: 38,
+            label: 'Uploading to Mindgrove',
+            detail: 'Transferring file to Mindgrove Attachment Vault...',
+          });
+        } else {
+          emitProgress({
+            stage: 'uploaded',
+            progress: 48,
+            label: 'Upload complete',
+            detail: 'Attachment stored securely in cloud storage.',
+          });
+        }
+
+        emitProgress({
+          stage: 'analysing',
+          progress: 56,
+          label: 'Analysing content',
+          detail: 'Reading document text and extracting structure...',
+        });
+
+        const extracted = await api.extractFileAi({
+          file,
+          memoryId,
+          existingMemories,
+          existingNodes,
+          hasClientStorage: Boolean(storageMeta),
+          title: options?.title,
+          category: options?.category,
+          tags: options?.tags,
+          attachedRootIds: options?.attachedRootIds,
+          relationshipType: options?.relationshipType,
+        });
+
+        emitProgress({
+          stage: 'extracting',
+          progress: 74,
+          label: 'Extracting knowledge',
+          detail: `Extracted "${extracted.memory.title}" (${extracted.memory.topics.length} topics)`,
+        });
+
+        emitProgress({
+          stage: 'creating_nodes',
+          progress: 84,
+          label: 'Creating knowledge nodes',
+          detail: `Linking ${extracted.createdConnections.length} connection${extracted.createdConnections.length === 1 ? '' : 's'} into your tree...`,
+        });
+
+        const memoryWithStorage: MemoryItem = {
+          ...extracted.memory,
+          id: memoryId,
+          storagePath: storageMeta?.storagePath || extracted.memory.storagePath,
+          downloadUrl: storageMeta?.downloadUrl || extracted.memory.downloadUrl,
+          fileSize: storageMeta?.fileSize || extracted.memory.fileSize || file.size,
+        };
+
+        emitProgress({
+          stage: 'saving',
+          progress: 92,
+          label: 'Saving to Mindgrove',
+          detail: 'Committing memory, roots, and deadlines to Cloud Firestore...',
+        });
+
+        await saveMemoryAndConnectionsInFirestore(
+          uid,
+          memoryWithStorage,
+          extracted.createdConnections,
+          extracted.createdSuggestions
+        );
+
+        emitProgress({
+          stage: 'completed',
+          progress: 100,
+          label: 'Completed',
+          detail: `Rooted "${memoryWithStorage.title}" into ${memoryWithStorage.category}.`,
+        });
+
+        pulseRecentNode(memoryWithStorage.id);
+        const dlCount = extracted.createdSuggestions.length;
+        const rootCount = extracted.createdConnections.length;
+        showToast(
+          dlCount > 0
+            ? `Rooted "${memoryWithStorage.title}" (${dlCount} deadline suggestion${dlCount === 1 ? '' : 's'}).`
+            : `Rooted "${memoryWithStorage.title}" into ${memoryWithStorage.category}${rootCount > 0 ? ` (${rootCount} root link${rootCount === 1 ? '' : 's'})` : ''}.`,
+          'success'
+        );
+        return memoryWithStorage;
+      } catch (err) {
+        if (storageMeta?.storagePath) {
+          await deleteMemoryAttachment(storageMeta.storagePath);
+        }
+        if (memoryId) {
+          await api.deleteServerAttachment(memoryId).catch(() => undefined);
+        }
+        const message = err instanceof Error ? err.message : 'File upload and analysis failed.';
+        emitProgress({
+          stage: 'error',
+          progress: 0,
+          label: 'Processing failed',
+          error: message,
+        });
+        throw err;
+      } finally {
+        activeFileUploadRef.current = false;
+      }
     },
-    [handleIngestSuccess]
+    [requireSignedInUid, pulseRecentNode, showToast]
   );
 
   const deleteMemory = useCallback(
     async (id: string) => {
-      const snap = await api.deleteMemory(id);
-      setWorkspace(snap);
+      const uid = requireSignedInUid();
+      const snap = workspaceRef.current;
+      if (!snap) return;
+      const target = snap.memories.find((m) => m.id === id);
+      if (!target) return;
+
+      await deleteMemoryInFirestore(uid, target, snap);
+      if (target.storagePath?.startsWith('server://')) {
+        await api.deleteServerAttachment(target.id).catch(() => undefined);
+      }
       setSelectedNodeId((prev) => (prev === id ? null : prev));
       setViewingMemoryId((prev) => (prev === id ? null : prev));
       showToast('Memory removed from your knowledge network.', 'info');
     },
-    [showToast]
+    [requireSignedInUid, showToast]
+  );
+
+  const updateMemoryMetadata = useCallback(
+    async (
+      memoryId: string,
+      patch: {
+        title: string;
+        summary: string;
+        category: KnowledgeCategory;
+        topics: string[];
+        people?: string[];
+      }
+    ) => {
+      const uid = requireSignedInUid();
+      await updateMemoryMetadataInFirestore(uid, memoryId, patch);
+      showToast('Memory updated.', 'success');
+    },
+    [requireSignedInUid, showToast]
+  );
+
+  const createKnowledgeNode = useCallback(
+    async (payload: {
+      title: string;
+      summary: string;
+      category: KnowledgeCategory;
+      tags: string[];
+      linkedMemoryIds?: string[];
+      sourceLabel?: string;
+    }) => {
+      const uid = requireSignedInUid();
+      const created = await createKnowledgeNodeInFirestore(uid, payload);
+      pulseRecentNode(created.id);
+      showToast(`Added node "${created.title}" to ${created.category}.`, 'success');
+      return created;
+    },
+    [requireSignedInUid, pulseRecentNode, showToast]
+  );
+
+  const updateKnowledgeNode = useCallback(
+    async (
+      nodeId: string,
+      patch: {
+        title: string;
+        summary: string;
+        category: KnowledgeCategory;
+        tags: string[];
+        linkedMemoryIds?: string[];
+        sourceLabel?: string;
+      }
+    ) => {
+      const uid = requireSignedInUid();
+      await updateKnowledgeNodeInFirestore(uid, nodeId, patch);
+      showToast(`Updated node "${patch.title}".`, 'success');
+    },
+    [requireSignedInUid, showToast]
+  );
+
+  const deleteKnowledgeNode = useCallback(
+    async (nodeId: string) => {
+      const uid = requireSignedInUid();
+      const conns = workspaceRef.current?.nodeConnections || [];
+      await deleteKnowledgeNodeInFirestore(uid, nodeId, conns);
+      setSelectedNodeId((prev) => (prev === nodeId ? null : prev));
+      showToast('Node removed from Knowledge Tree.', 'info');
+    },
+    [requireSignedInUid, showToast]
+  );
+
+  const createNodeConnection = useCallback(
+    async (payload: {
+      fromNodeId: string;
+      toNodeId: string;
+      relationshipType: RelationshipType;
+      reason?: string;
+    }) => {
+      const uid = requireSignedInUid();
+      const existing = workspaceRef.current?.nodeConnections || [];
+      const created = await createNodeConnectionInFirestore(uid, payload, existing);
+      showToast(`Connected nodes (${payload.relationshipType}).`, 'success');
+      return created;
+    },
+    [requireSignedInUid, showToast]
+  );
+
+  const deleteNodeConnection = useCallback(
+    async (connectionId: string) => {
+      const uid = requireSignedInUid();
+      await deleteNodeConnectionInFirestore(uid, connectionId);
+      showToast('Connection removed.', 'info');
+    },
+    [requireSignedInUid, showToast]
   );
 
   const runSearch = useCallback(async (query: string) => {
-    const res = await api.searchKnowledge(query);
+    const memories = workspaceRef.current?.memories || [];
+    const res = await api.searchKnowledgeAi(query, memories);
     setLastSearchResult(res);
     return res;
   }, []);
@@ -283,8 +814,12 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         priority?: TaskPriority;
       }
     ) => {
-      const snap = await api.resolveDeadline(id, payload);
-      setWorkspace(snap);
+      const uid = requireSignedInUid();
+      const snap = workspaceRef.current;
+      if (!snap) return;
+      const suggestion = snap.deadlineSuggestions.find((d) => d.id === id);
+      if (!suggestion) return;
+      await resolveDeadlineInFirestore(uid, suggestion, snap.memories, payload);
       showToast(
         payload.action === 'approve'
           ? 'Deadline confirmed and added to Task Manager.'
@@ -292,7 +827,7 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         payload.action === 'approve' ? 'success' : 'info'
       );
     },
-    [showToast]
+    [requireSignedInUid, showToast]
   );
 
   const createTask = useCallback(
@@ -304,25 +839,29 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       dueDate?: string | null;
       sourceMemoryId?: string | null;
     }) => {
-      const snap = await api.createTask(payload);
-      setWorkspace(snap);
+      const uid = requireSignedInUid();
+      const memories = workspaceRef.current?.memories || [];
+      await createTaskInFirestore(uid, payload, memories);
       showToast('Task added.', 'success');
     },
-    [showToast]
+    [requireSignedInUid, showToast]
   );
 
-  const updateTask = useCallback(async (id: string, payload: Partial<TaskItem>) => {
-    const snap = await api.updateTask(id, payload);
-    setWorkspace(snap);
-  }, []);
+  const updateTask = useCallback(
+    async (id: string, payload: Partial<TaskItem>) => {
+      const uid = requireSignedInUid();
+      await updateTaskInFirestore(uid, id, payload);
+    },
+    [requireSignedInUid]
+  );
 
   const deleteTask = useCallback(
     async (id: string) => {
-      const snap = await api.deleteTask(id);
-      setWorkspace(snap);
+      const uid = requireSignedInUid();
+      await deleteTaskInFirestore(uid, id);
       showToast('Task deleted.', 'info');
     },
-    [showToast]
+    [requireSignedInUid, showToast]
   );
 
   const analyzeDecision = useCallback(
@@ -333,34 +872,49 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       options: string[];
       useMemories: boolean;
     }) => {
-      const res = await api.analyzeDecision(payload);
-      setWorkspace(res.snapshot);
+      const uid = requireSignedInUid();
+      const memories = workspaceRef.current?.memories || [];
+      const res = await api.analyzeDecisionAi({ ...payload, memories });
+      await saveDecisionInFirestore(uid, res.decision);
       showToast('Decision analysis complete.', 'success');
     },
-    [showToast]
+    [requireSignedInUid, showToast]
   );
 
   const deleteDecision = useCallback(
     async (id: string) => {
-      const snap = await api.deleteDecision(id);
-      setWorkspace(snap);
+      const uid = requireSignedInUid();
+      await deleteDecisionInFirestore(uid, id);
       showToast('Decision record deleted.', 'info');
     },
-    [showToast]
+    [requireSignedInUid, showToast]
   );
 
-  const updatePreferences = useCallback(async (payload: Partial<WorkspacePreferences>) => {
-    const res = await api.updatePreferences(payload);
-    setWorkspace((prev) => (prev ? { ...prev, preferences: res.preferences } : prev));
-  }, []);
+  const updatePreferences = useCallback(
+    async (payload: Partial<WorkspacePreferences>) => {
+      const uid = requireSignedInUid();
+      const current = workspaceRef.current?.preferences;
+      if (!current) return;
+      const merged: WorkspacePreferences = {
+        notifications: {
+          ...current.notifications,
+          ...(payload.notifications || {}),
+        },
+        readAlertIds: payload.readAlertIds ?? current.readAlertIds,
+        dismissedAlertIds: payload.dismissedAlertIds ?? current.dismissedAlertIds,
+      };
+      await updatePreferencesInFirestore(uid, merged);
+    },
+    [requireSignedInUid]
+  );
 
   const updateAccountName = useCallback(
     async (name: string) => {
-      const res = await api.updateAccountName(name);
-      setWorkspace((prev) => (prev ? { ...prev, user: res.user } : prev));
+      const uid = requireSignedInUid();
+      await updateUserNameInFirestore(uid, name);
       showToast('Profile name updated.', 'success');
     },
-    [showToast]
+    [requireSignedInUid, showToast]
   );
 
   const alerts = useMemo(() => {
@@ -406,7 +960,9 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const value: MindgroveContextValue = {
     user: workspace?.user ?? null,
+    firebaseUser,
     authLoading,
+    authError,
     workspace,
     route,
     setRoute,
@@ -418,6 +974,7 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     quickCaptureOpen,
     setQuickCaptureOpen,
     geminiConfigured,
+    storageConfigured,
     alerts,
     unreadAlertCount,
     lastSearchResult,
@@ -426,13 +983,22 @@ export const MindgroveProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     closeConfirm: () => setConfirmRequest(null),
     toast,
     showToast,
-    login,
-    register,
+    loginWithGoogle,
+    loginWithEmail,
+    registerWithEmail,
+    resetPassword,
     logout,
+    migrateLegacyLocalAccount,
     ingestText,
     ingestUrl,
     ingestFile,
     deleteMemory,
+    updateMemoryMetadata,
+    createKnowledgeNode,
+    updateKnowledgeNode,
+    deleteKnowledgeNode,
+    createNodeConnection,
+    deleteNodeConnection,
     runSearch,
     resolveDeadline,
     createTask,

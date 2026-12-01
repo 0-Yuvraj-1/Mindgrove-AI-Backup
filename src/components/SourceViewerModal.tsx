@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Calendar,
+  Cloud,
   ExternalLink,
   FileText,
   GitBranch,
@@ -77,6 +78,38 @@ export const SourceViewerModal: React.FC = () => {
             </div>
             <p className="text-sm leading-relaxed text-[#F7F2FF]">{memory.summary}</p>
           </div>
+
+          {memory.downloadUrl && (
+            <div className="flex flex-col gap-3 rounded-xl border border-[#45DDF5]/25 bg-[#100B1C]/80 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#45DDF5]">
+                  <Cloud className="h-4 w-4" />
+                  <span>
+                    {memory.storagePath?.startsWith('server://')
+                      ? 'Stored in Mindgrove Attachment Vault'
+                      : 'Stored in Firebase Storage'}
+                    {memory.fileSize ? ` · ${(memory.fileSize / 1024).toFixed(1)} KB` : ''}
+                  </span>
+                </div>
+                <a
+                  href={memory.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#45DDF5]/35 bg-[#45DDF5]/10 px-3 py-1 text-xs font-medium text-[#45DDF5] hover:bg-[#45DDF5]/20"
+                >
+                  Open Uploaded File
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              {memory.sourceType === 'image' && (
+                <img
+                  src={memory.downloadUrl}
+                  alt={memory.title}
+                  className="max-h-64 w-full rounded-lg border border-[#755B91]/25 object-contain bg-[#090611]"
+                />
+              )}
+            </div>
+          )}
 
           {(memory.topics.length > 0 || memory.people.length > 0 || memory.dates.length > 0) && (
             <div className="grid gap-3 sm:grid-cols-3">
@@ -174,7 +207,9 @@ export const SourceViewerModal: React.FC = () => {
               </h3>
               <div className="space-y-2">
                 {memory.connections.map((conn) => {
-                  const target = workspace.memories.find((m) => m.id === conn.targetMemoryId);
+                  const target =
+                    workspace.memories.find((m) => m.id === conn.targetMemoryId) ||
+                    workspace.nodes.find((n) => n.id === conn.targetMemoryId);
                   if (!target) return null;
                   return (
                     <button

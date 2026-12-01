@@ -2,7 +2,7 @@ import { assertSafeExternalUrl } from './security.ts';
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; MindgroveBot/1.0; +https://mindgrove.local) AppleWebKit/537.36';
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
 function decodeHtmlEntities(text: string): string {
   return text

@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   FileImage,
   FileText,
   GitBranch,
   Globe,
   Loader2,
   PlayCircle,
+  RotateCcw,
   Search,
   Sparkles,
   StickyNote,
@@ -14,18 +16,33 @@ import {
 } from 'lucide-react';
 import { useMindgrove } from '../context/MindgroveContext';
 import { formatShortDate } from '../lib/api';
-import { KNOWLEDGE_CATEGORIES, type KnowledgeCategory, type MemorySourceType } from '../types/mindgrove';
+import { MAX_UPLOAD_SIZE_BYTES, resolveSupportedFileContentType } from '../lib/firestoreStore';
+import {
+  KNOWLEDGE_CATEGORIES,
+  type KnowledgeCategory,
+  type MemorySourceType,
+  type RelationshipType,
+  type UploadProgressState,
+} from '../types/mindgrove';
+import { parseTagsInput, RootAttachmentFields } from '../components/RootAttachmentFields';
 
 type IngestMode = 'note' | 'file' | 'url' | 'youtube';
 
 const SOURCE_BADGE: Record<MemorySourceType, string> = {
   pdf: 'PDF',
   txt: 'TXT / MD',
+  docx: 'DOCX',
   note: 'Note',
   image: 'Image OCR',
   url: 'Web Link',
   youtube: 'YouTube',
 };
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export const AIMemoryView: React.FC = () => {
   const {
@@ -45,14 +62,28 @@ export const AIMemoryView: React.FC = () => {
   const [category, setCategory] = useState<KnowledgeCategory | ''>('');
   const [urlValue, setUrlValue] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [tagsInput, setTagsInput] = useState('');
+  const [attachedRootIds, setAttachedRootIds] = useState<string[]>([]);
+  const [relationshipType, setRelationshipType] = useState<RelationshipType>('Related to');
   const [dragActive, setDragActive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const submittingRef = useRef(false);
 
   const [libraryQuery, setLibraryQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<KnowledgeCategory | 'All'>('All');
 
   const memories = workspace?.memories || [];
+  const nodes = workspace?.nodes || [];
+
+  const toggleRootId = (id: string) => {
+    setAttachedRootIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   const filteredMemories = useMemo(() => {
     const q = libraryQuery.trim().toLowerCase();
@@ -69,48 +100,94 @@ export const AIMemoryView: React.FC = () => {
     });
   }, [memories, libraryQuery, categoryFilter]);
 
-  const handleIngest = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSelectFile = (file: File | null) => {
+    setError(null);
+    setUploadProgress(null);
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+    try {
+      resolveSupportedFileContentType(file);
+      if (file.size <= 0) {
+        throw new Error('The selected file is empty (0 bytes).');
+      }
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        throw new Error('File exceeds the 10 MB maximum upload limit.');
+      }
+      setSelectedFile(file);
+    } catch (err) {
+      setSelectedFile(null);
+      setError(err instanceof Error ? err.message : 'Unsupported file format.');
+    }
+  };
+
+  const runIngest = async () => {
+    if (submittingRef.current || submitting) return;
+    submittingRef.current = true;
     setError(null);
     setSubmitting(true);
+    const rootOptions = {
+      title: title.trim() || undefined,
+      category: category || undefined,
+      tags: parseTagsInput(tagsInput),
+      attachedRootIds,
+      relationshipType,
+    };
     try {
       if (mode === 'note') {
         await ingestText({
-          title: title.trim() || undefined,
+          ...rootOptions,
           content,
-          category: category || undefined,
         });
-        setTitle('');
         setContent('');
-        setCategory('');
       } else if (mode === 'file') {
         if (!selectedFile) {
-          throw new Error('Select or drop a PDF, image, TXT, or Markdown file first.');
+          throw new Error('Select or drop a PDF, DOCX, image, TXT, or Markdown file first.');
         }
-        await ingestFile(selectedFile);
+        await ingestFile(
+          selectedFile,
+          (state) => {
+            setUploadProgress(state);
+          },
+          rootOptions
+        );
         setSelectedFile(null);
+        setUploadProgress(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
       } else if (mode === 'url') {
-        await ingestUrl({ url: urlValue, mode: 'web' });
+        await ingestUrl({ ...rootOptions, url: urlValue, mode: 'web' });
         setUrlValue('');
       } else {
-        await ingestUrl({ url: urlValue, mode: 'youtube' });
+        await ingestUrl({ ...rootOptions, url: urlValue, mode: 'youtube' });
         setUrlValue('');
       }
+      setTitle('');
+      setCategory('');
+      setTagsInput('');
+      setAttachedRootIds([]);
+      setRelationshipType('Related to');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Memory ingestion failed.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const handleIngest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runIngest();
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragActive(false);
+    if (submitting) return;
     const file = e.dataTransfer.files?.[0];
     if (file) {
       setMode('file');
-      setSelectedFile(file);
-      setError(null);
+      handleSelectFile(file);
     }
   };
 
@@ -146,7 +223,7 @@ export const AIMemoryView: React.FC = () => {
             {(
               [
                 { id: 'note', label: 'Note / Message', icon: <StickyNote className="h-4 w-4" /> },
-                { id: 'file', label: 'PDF / Image / TXT', icon: <FileImage className="h-4 w-4" /> },
+                { id: 'file', label: 'PDF / DOCX / Img', icon: <FileImage className="h-4 w-4" /> },
                 { id: 'url', label: 'Website Link', icon: <Globe className="h-4 w-4" /> },
                 { id: 'youtube', label: 'YouTube Link', icon: <PlayCircle className="h-4 w-4" /> },
               ] as const
@@ -158,6 +235,7 @@ export const AIMemoryView: React.FC = () => {
                 onClick={() => {
                   setMode(item.id);
                   setError(null);
+                  setUploadProgress(null);
                 }}
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
                   mode === item.id
@@ -207,37 +285,89 @@ export const AIMemoryView: React.FC = () => {
             )}
 
             {mode === 'file' && (
-              <label
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragActive(true);
-                }}
-                onDragLeave={() => setDragActive(false)}
-                onDrop={handleDrop}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-10 text-center transition ${
-                  dragActive
-                    ? 'border-[#45DDF5] bg-[#45DDF5]/10'
-                    : 'border-[#C084FC]/40 bg-[#100B1C]/80 hover:border-[#45DDF5]/60'
-                }`}
-              >
-                <Upload className="h-9 w-9 text-[#C084FC]" />
-                <span className="mt-3 text-sm font-medium text-[#F7F2FF]">
-                  {selectedFile
-                    ? selectedFile.name
-                    : 'Drop PDF, Screenshot (PNG/JPG/WEBP), TXT, or MD'}
-                </span>
-                <span className="mt-1 text-xs text-[#9185A5]">
-                  {selectedFile
-                    ? `${(selectedFile.size / 1024).toFixed(1)} KB`
-                    : 'Max 10 MB · Screenshots & PDFs are OCR-parsed by Gemini'}
-                </span>
-                <input
-                  type="file"
-                  accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,text/markdown,image/png,image/jpeg,image/webp"
-                  className="sr-only"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                />
-              </label>
+              <div className="space-y-3">
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!submitting) setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={handleDrop}
+                  className={`flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-10 text-center transition ${
+                    submitting
+                      ? 'cursor-not-allowed border-[#755B91]/30 bg-[#100B1C]/60 opacity-75'
+                      : dragActive
+                        ? 'cursor-pointer border-[#45DDF5] bg-[#45DDF5]/10'
+                        : 'cursor-pointer border-[#C084FC]/40 bg-[#100B1C]/80 hover:border-[#45DDF5]/60'
+                  }`}
+                >
+                  <Upload className="h-9 w-9 text-[#C084FC]" />
+                  <span className="mt-3 text-sm font-medium text-[#F7F2FF]">
+                    {selectedFile
+                      ? selectedFile.name
+                      : 'Drop PDF, DOCX, Screenshot (PNG/JPG/WEBP), TXT, or MD'}
+                  </span>
+                  <span className="mt-1 text-xs text-[#9185A5]">
+                    {selectedFile
+                      ? `${formatFileSize(selectedFile.size)} · Ready to upload & extract`
+                      : 'Max 10 MB · PDF, DOCX, TXT, MD & Image OCR'}
+                  </span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    disabled={submitting}
+                    accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={(e) => handleSelectFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+
+                {selectedFile && !submitting && (
+                  <div className="flex items-center justify-between rounded-xl border border-[#755B91]/30 bg-[#100B1C]/80 px-3.5 py-2 text-xs text-[#C4B8D8]">
+                    <span className="truncate">
+                      Selected: <strong className="text-[#F7F2FF]">{selectedFile.name}</strong> (
+                      {formatFileSize(selectedFile.size)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSelectFile(null);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
+                      className="ml-2 shrink-0 font-medium text-[#9185A5] hover:text-[#FF5C7A]"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+
+                {uploadProgress && uploadProgress.stage !== 'error' && (
+                  <div className="rounded-xl border border-[#45DDF5]/35 bg-[#100B1C]/90 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="flex items-center gap-2 font-semibold text-[#F7F2FF]">
+                        {uploadProgress.stage === 'completed' ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#55D6A5]" />
+                        ) : (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#45DDF5]" />
+                        )}
+                        {uploadProgress.label}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#45DDF5]">
+                        {uploadProgress.progress}%
+                      </span>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#211831]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#45DDF5] transition-all duration-300"
+                        style={{ width: `${uploadProgress.progress}%` }}
+                      />
+                    </div>
+                    {uploadProgress.detail && (
+                      <p className="mt-1.5 text-[11px] text-[#9185A5]">{uploadProgress.detail}</p>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             {(mode === 'url' || mode === 'youtube') && (
@@ -262,9 +392,40 @@ export const AIMemoryView: React.FC = () => {
               </div>
             )}
 
+            <RootAttachmentFields
+              memories={memories}
+              nodes={nodes}
+              tagsInput={tagsInput}
+              onTagsInputChange={setTagsInput}
+              attachedRootIds={attachedRootIds}
+              onToggleRootId={toggleRootId}
+              relationshipType={relationshipType}
+              onRelationshipTypeChange={setRelationshipType}
+              showTitleAndCategory={mode !== 'note'}
+              title={title}
+              onTitleChange={setTitle}
+              category={category}
+              onCategoryChange={setCategory}
+              disabled={submitting}
+              compact
+            />
+
             {error && (
-              <div className="rounded-xl border border-[#FF5C7A]/40 bg-[#FF5C7A]/12 px-3.5 py-2.5 text-xs text-[#FF5C7A]">
-                {error}
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FF5C7A]/40 bg-[#FF5C7A]/12 px-3.5 py-2.5 text-xs text-[#FF5C7A]"
+              >
+                <span className="flex-1">{error}</span>
+                {selectedFile && mode === 'file' && !submitting && (
+                  <button
+                    type="button"
+                    onClick={() => void runIngest()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#FF5C7A]/40 bg-[#FF5C7A]/15 px-2.5 py-1 text-[11px] font-semibold text-[#F7F2FF] transition hover:bg-[#FF5C7A]/30"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Retry
+                  </button>
+                )}
               </div>
             )}
 
@@ -274,7 +435,11 @@ export const AIMemoryView: React.FC = () => {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#A855F7] px-4 py-3 text-sm font-semibold text-[#F7F2FF] shadow-[0_0_24px_rgba(168,85,247,0.3)] transition hover:brightness-110 disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{submitting ? 'Extracting & Embedding...' : 'Process & Root Memory'}</span>
+              <span>
+                {submitting
+                  ? uploadProgress?.label || 'Extracting & Embedding...'
+                  : 'Process & Root Memory'}
+              </span>
             </button>
           </form>
         </div>

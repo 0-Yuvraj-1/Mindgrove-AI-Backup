@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Maximize2, Minus, Plus } from 'lucide-react';
+import { Compass, Link2, Maximize2, Minus, Plus, X } from 'lucide-react';
 import {
   getHighlightedGraphSets,
   type GraphNode,
@@ -10,6 +10,8 @@ interface MangroveTreeCanvasProps {
   graph: MangroveGraph;
   selectedNodeId: string | null;
   recentNodeId: string | null;
+  connectSourceNodeId?: string | null;
+  onCancelConnectMode?: () => void;
   onSelectNode: (node: GraphNode | null) => void;
   onToggleCategoryCollapse: (category: string) => void;
 }
@@ -18,6 +20,8 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
   graph,
   selectedNodeId,
   recentNodeId,
+  connectSourceNodeId = null,
+  onCancelConnectMode,
   onSelectNode,
   onToggleCategoryCollapse,
 }) => {
@@ -28,8 +32,43 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
   const dragOrigin = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const movedDuringDrag = useRef(false);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [isVisible, setIsVisible] = useState(true);
 
-  const focusId = hoveredNodeId || selectedNodeId;
+  // Pause subtle animations when tab is hidden or canvas is off-screen
+  useEffect(() => {
+    let observerVisible = true;
+    let tabVisible = typeof document === 'undefined' ? true : document.visibilityState === 'visible';
+
+    const syncVisibility = () => {
+      setIsVisible(observerVisible && tabVisible);
+    };
+
+    const handleVisibilityChange = () => {
+      tabVisible = document.visibilityState === 'visible';
+      syncVisibility();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let io: IntersectionObserver | null = null;
+    if (containerRef.current && typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          observerVisible = entries[0]?.isIntersecting ?? true;
+          syncVisibility();
+        },
+        { threshold: 0.05 }
+      );
+      io.observe(containerRef.current);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (io) io.disconnect();
+    };
+  }, []);
+
+  const focusId = hoveredNodeId || selectedNodeId || connectSourceNodeId;
   const highlighted = useMemo(
     () => getHighlightedGraphSets(graph, focusId),
     [graph, focusId]
@@ -40,9 +79,14 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
     [graph, hoveredNodeId]
   );
 
+  const connectSourceNode = useMemo(
+    () => (connectSourceNodeId ? graph.nodeMap.get(connectSourceNodeId) || null : null),
+    [graph, connectSourceNodeId]
+  );
+
   // Smoothly focus camera when a node is selected
   useEffect(() => {
-    if (!selectedNodeId) return;
+    if (!selectedNodeId || connectSourceNodeId) return;
     const node = graph.nodeMap.get(selectedNodeId);
     const box = containerRef.current;
     if (!node || !box) return;
@@ -61,6 +105,9 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
   const resetCamera = () => {
     setZoom(0.95);
     setPan({ x: 0, y: 0 });
+    if (connectSourceNodeId && onCancelConnectMode) {
+      onCancelConnectMode();
+    }
     onSelectNode(null);
   };
 
@@ -110,18 +157,46 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
       onPointerLeave={handlePointerUp}
       onClick={() => {
         if (!movedDuringDrag.current) {
+          if (connectSourceNodeId && onCancelConnectMode) {
+            onCancelConnectMode();
+            return;
+          }
           onSelectNode(null);
         }
       }}
       className={`relative h-full w-full overflow-hidden select-none ${
-        dragging ? 'cursor-grabbing' : 'cursor-grab'
-      }`}
+        !isVisible ? 'mg-tree-paused' : ''
+      } ${dragging ? 'cursor-grabbing' : connectSourceNodeId ? 'cursor-crosshair' : 'cursor-grab'}`}
       style={{
         background:
           'radial-gradient(circle at 50% 48%, rgba(124,58,237,0.14) 0%, rgba(16,11,28,0.88) 52%, #090611 100%)',
       }}
     >
-      {/* Subtle organic radial grid rings */}
+      {/* Connect Mode banner */}
+      {connectSourceNode && (
+        <div
+          className="mg-glass-cyan absolute top-18 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-2xl px-4 py-2 text-xs text-[#F7F2FF]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Link2 className="h-4 w-4 shrink-0 text-[#45DDF5]" />
+          <span>
+            Click another node on the tree to connect with{' '}
+            <strong className="text-[#45DDF5]">{connectSourceNode.label}</strong>
+          </span>
+          {onCancelConnectMode && (
+            <button
+              type="button"
+              onClick={onCancelConnectMode}
+              className="rounded-lg border border-[#755B91]/40 bg-[#100B1C] p-1 text-[#C4B8D8] hover:text-[#F7F2FF]"
+              aria-label="Cancel connect mode"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Subtle organic radial grid rings + living tree */}
       <svg
         viewBox={`0 0 ${graph.width} ${graph.height}`}
         className="h-full w-full transition-transform duration-300 ease-out"
@@ -152,178 +227,238 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
           <circle cx={graph.centerX} cy={graph.centerY} r="500" />
         </g>
 
-        {/* Organic Mangrove Branches & Cross-Root Filaments */}
-        <g fill="none" strokeLinecap="round">
-          {graph.edges.map((edge) => {
-            const isHighlighted = highlighted.edgeIds.has(edge.id);
-            const dimmed = Boolean(focusId) && !isHighlighted;
+        {/* Organic Living Canopy & Interconnected Roots */}
+        <g className="mg-canopy-sway">
+          {/* Organic Mangrove Branches & Cross-Root Filaments */}
+          <g fill="none" strokeLinecap="round">
+            {graph.edges.map((edge, edgeIndex) => {
+              const isHighlighted = highlighted.edgeIds.has(edge.id);
+              const dimmed = Boolean(focusId) && !isHighlighted;
 
-            if (edge.kind === 'root-link') {
+              if (edge.kind === 'root-link') {
+                return (
+                  <g key={edge.id}>
+                    <path
+                      d={edge.pathD}
+                      stroke={isHighlighted ? '#45DDF5' : 'rgba(69, 221, 245, 0.28)'}
+                      strokeWidth={isHighlighted ? 2.4 : 1.25}
+                      strokeDasharray={isHighlighted ? 'none' : '5 6'}
+                      opacity={dimmed ? 0.18 : isHighlighted ? 0.95 : 0.72}
+                      filter={isHighlighted ? 'url(#branchGlow)' : undefined}
+                      className="transition-all duration-200"
+                    />
+                    {!dimmed && (
+                      <path
+                        d={edge.pathD}
+                        stroke="#45DDF5"
+                        strokeWidth={isHighlighted ? 2.1 : 1.3}
+                        opacity={isHighlighted ? 0.9 : 0.45}
+                        className={
+                          edgeIndex % 2 === 0 ? 'mg-branch-pulse' : 'mg-branch-pulse-alt'
+                        }
+                      />
+                    )}
+                  </g>
+                );
+              }
+
               return (
-                <path
-                  key={edge.id}
-                  d={edge.pathD}
-                  stroke={isHighlighted ? '#45DDF5' : 'rgba(69, 221, 245, 0.28)'}
-                  strokeWidth={isHighlighted ? 2.4 : 1.25}
-                  strokeDasharray={isHighlighted ? 'none' : '5 6'}
-                  opacity={dimmed ? 0.18 : isHighlighted ? 0.95 : 0.72}
-                  filter={isHighlighted ? 'url(#branchGlow)' : undefined}
-                  className="transition-all duration-200"
-                />
+                <g key={edge.id}>
+                  <path
+                    d={edge.pathD}
+                    stroke={edge.color}
+                    strokeWidth={
+                      edge.kind === 'trunk'
+                        ? isHighlighted
+                          ? 4.2
+                          : 2.8
+                        : isHighlighted
+                          ? 3.0
+                          : 1.8
+                    }
+                    opacity={dimmed ? 0.2 : isHighlighted ? 0.96 : 0.56}
+                    filter={isHighlighted ? 'url(#branchGlow)' : undefined}
+                    className="transition-all duration-200"
+                  />
+                  {!dimmed && (
+                    <path
+                      d={edge.pathD}
+                      stroke={edge.kind === 'trunk' ? '#45DDF5' : edge.color}
+                      strokeWidth={edge.kind === 'trunk' ? 2.1 : 1.4}
+                      opacity={isHighlighted ? 0.85 : 0.4}
+                      className={
+                        edgeIndex % 2 === 0 ? 'mg-branch-pulse' : 'mg-branch-pulse-alt'
+                      }
+                    />
+                  )}
+                </g>
               );
-            }
+            })}
+          </g>
+
+          {/* Nodes */}
+          {graph.nodes.map((node) => {
+            const isSelected = selectedNodeId === node.id;
+            const isConnectSource = connectSourceNodeId === node.id;
+            const isHighlighted = highlighted.nodeIds.has(node.id);
+            const isRecent = recentNodeId === node.id;
+            const isLeaf = node.kind === 'memory' || node.kind === 'knowledge-node';
+            const canPickForConnect =
+              Boolean(connectSourceNodeId) && isLeaf && node.id !== connectSourceNodeId;
+            const dimmed =
+              Boolean(focusId) && !isHighlighted && !canPickForConnect;
 
             return (
-              <path
-                key={edge.id}
-                d={edge.pathD}
-                stroke={edge.color}
-                strokeWidth={
-                  edge.kind === 'trunk'
-                    ? isHighlighted
-                      ? 4.2
-                      : 2.8
-                    : isHighlighted
-                      ? 3.0
-                      : 1.8
-                }
-                opacity={dimmed ? 0.2 : isHighlighted ? 0.96 : 0.56}
-                filter={isHighlighted ? 'url(#branchGlow)' : undefined}
-                className="transition-all duration-200"
-              />
+              <g
+                key={node.id}
+                data-node-interactive="true"
+                transform={`translate(${node.x}, ${node.y})`}
+                className={`cursor-pointer transition-opacity duration-200 ${
+                  isRecent ? 'animate-node-arrive' : ''
+                }`}
+                opacity={dimmed ? 0.34 : 1}
+                onMouseEnter={() => setHoveredNodeId(node.id)}
+                onMouseLeave={() => setHoveredNodeId((prev) => (prev === node.id ? null : prev))}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectNode(node);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (node.kind === 'category') {
+                    onToggleCategoryCollapse(node.category);
+                  }
+                }}
+              >
+                {/* Aura for selected, recent, connected highlight, or core nodes */}
+                {(isSelected || isRecent || isConnectSource || isHighlighted || node.kind === 'core') && (
+                  <circle
+                    r={node.radius + (node.kind === 'core' ? 28 : 14)}
+                    fill={node.kind === 'core' ? 'url(#coreGlowGrad)' : node.accentColor}
+                    opacity={isSelected || isRecent || isConnectSource ? 0.28 : 0.36}
+                    className={
+                      node.kind === 'core' || isSelected || isConnectSource
+                        ? 'mg-aura-breathe'
+                        : undefined
+                    }
+                  />
+                )}
+
+                {/* Selection or Connect Target ring */}
+                {(isSelected || isConnectSource) && (
+                  <circle
+                    r={node.radius + 7}
+                    fill="none"
+                    stroke={isConnectSource ? '#E879F9' : '#45DDF5'}
+                    strokeWidth="2"
+                    strokeDasharray="4 4"
+                  />
+                )}
+
+                {/* Node sphere */}
+                <circle
+                  r={node.radius}
+                  fill={
+                    node.kind === 'core'
+                      ? '#171126'
+                      : node.kind === 'category'
+                        ? '#211831'
+                        : '#171126'
+                  }
+                  stroke={
+                    isConnectSource
+                      ? '#E879F9'
+                      : isSelected
+                        ? '#45DDF5'
+                        : node.accentColor
+                  }
+                  strokeWidth={
+                    node.kind === 'core'
+                      ? 2.6
+                      : isSelected || isConnectSource
+                        ? 2.4
+                        : 1.75
+                  }
+                  filter={isHighlighted || node.kind === 'core' ? 'url(#branchGlow)' : undefined}
+                />
+
+                {/* Central AI Chip icon inside Core node */}
+                {node.kind === 'core' ? (
+                  <g>
+                    <rect
+                      x="-13"
+                      y="-13"
+                      width="26"
+                      height="26"
+                      rx="6"
+                      fill="#211831"
+                      stroke="#45DDF5"
+                      strokeWidth="1.5"
+                    />
+                    <circle cx="0" cy="0" r="5" fill="#45DDF5" className="animate-mindgrove-chip" />
+                  </g>
+                ) : node.kind === 'knowledge-node' ? (
+                  <rect
+                    x="-4"
+                    y="-4"
+                    width="8"
+                    height="8"
+                    rx="2"
+                    transform="rotate(45)"
+                    fill={node.accentColor}
+                    opacity="0.95"
+                  />
+                ) : (
+                  <circle
+                    r={node.kind === 'category' ? 6 : 4.5}
+                    fill={node.accentColor}
+                    opacity={node.kind === 'category' && node.memoryCount === 0 ? 0.4 : 0.92}
+                  />
+                )}
+
+                {/* Pending task badge on memory nodes */}
+                {node.kind === 'memory' && (node.linkedTaskCount || 0) > 0 && (
+                  <g transform={`translate(${node.radius - 2}, ${-node.radius + 2})`}>
+                    <circle r="7.5" fill="#FFC66D" stroke="#090611" strokeWidth="1.5" />
+                    <text
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      fill="#090611"
+                    >
+                      {node.linkedTaskCount}
+                    </text>
+                  </g>
+                )}
+
+                {/* Labels */}
+                <text
+                  y={node.radius + 17}
+                  textAnchor="middle"
+                  fill={isHighlighted || node.kind === 'core' ? '#F7F2FF' : '#C4B8D8'}
+                  fontSize={node.kind === 'core' ? '13.5' : node.kind === 'category' ? '12' : '11'}
+                  fontWeight={isLeaf ? '500' : '700'}
+                  fontFamily="Space Grotesk, Inter, sans-serif"
+                >
+                  {node.label.length > 26 ? `${node.label.slice(0, 24)}…` : node.label}
+                </text>
+
+                {node.kind === 'category' && (
+                  <text
+                    y={node.radius + 31}
+                    textAnchor="middle"
+                    fill="#9185A5"
+                    fontSize="9.5"
+                    fontFamily="Inter, sans-serif"
+                  >
+                    {node.subtitle}
+                  </text>
+                )}
+              </g>
             );
           })}
         </g>
-
-        {/* Nodes */}
-        {graph.nodes.map((node) => {
-          const isSelected = selectedNodeId === node.id;
-          const isHighlighted = highlighted.nodeIds.has(node.id);
-          const isRecent = recentNodeId === node.id;
-          const dimmed = Boolean(focusId) && !isHighlighted;
-
-          return (
-            <g
-              key={node.id}
-              data-node-interactive="true"
-              transform={`translate(${node.x}, ${node.y})`}
-              className={`cursor-pointer transition-opacity duration-200 ${
-                isRecent ? 'animate-node-arrive' : ''
-              }`}
-              opacity={dimmed ? 0.34 : 1}
-              onMouseEnter={() => setHoveredNodeId(node.id)}
-              onMouseLeave={() => setHoveredNodeId((prev) => (prev === node.id ? null : prev))}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectNode(node);
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                if (node.kind === 'category') {
-                  onToggleCategoryCollapse(node.category);
-                }
-              }}
-            >
-              {/* Aura for selected, recent, or core nodes */}
-              {(isSelected || isRecent || node.kind === 'core') && (
-                <circle
-                  r={node.radius + (node.kind === 'core' ? 28 : 14)}
-                  fill={node.kind === 'core' ? 'url(#coreGlowGrad)' : node.accentColor}
-                  opacity={isSelected || isRecent ? 0.26 : 0.45}
-                />
-              )}
-
-              {/* Selection ring */}
-              {isSelected && (
-                <circle
-                  r={node.radius + 7}
-                  fill="none"
-                  stroke="#45DDF5"
-                  strokeWidth="2"
-                  strokeDasharray="4 4"
-                />
-              )}
-
-              {/* Node sphere */}
-              <circle
-                r={node.radius}
-                fill={
-                  node.kind === 'core'
-                    ? '#171126'
-                    : node.kind === 'category'
-                      ? '#211831'
-                      : '#171126'
-                }
-                stroke={isSelected ? '#45DDF5' : node.accentColor}
-                strokeWidth={node.kind === 'core' ? 2.6 : isSelected ? 2.4 : 1.75}
-                filter={isHighlighted || node.kind === 'core' ? 'url(#branchGlow)' : undefined}
-              />
-
-              {/* Central AI Chip icon inside Core node */}
-              {node.kind === 'core' ? (
-                <g>
-                  <rect
-                    x="-13"
-                    y="-13"
-                    width="26"
-                    height="26"
-                    rx="6"
-                    fill="#211831"
-                    stroke="#45DDF5"
-                    strokeWidth="1.5"
-                  />
-                  <circle cx="0" cy="0" r="5" fill="#45DDF5" />
-                </g>
-              ) : (
-                <circle
-                  r={node.kind === 'category' ? 6 : 4.5}
-                  fill={node.accentColor}
-                  opacity={node.kind === 'category' && node.memoryCount === 0 ? 0.4 : 0.92}
-                />
-              )}
-
-              {/* Pending task badge on memory nodes */}
-              {node.kind === 'memory' && (node.linkedTaskCount || 0) > 0 && (
-                <g transform={`translate(${node.radius - 2}, ${-node.radius + 2})`}>
-                  <circle r="7.5" fill="#FFC66D" stroke="#090611" strokeWidth="1.5" />
-                  <text
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize="8.5"
-                    fontWeight="700"
-                    fill="#090611"
-                  >
-                    {node.linkedTaskCount}
-                  </text>
-                </g>
-              )}
-
-              {/* Labels */}
-              <text
-                y={node.radius + 17}
-                textAnchor="middle"
-                fill={isHighlighted || node.kind === 'core' ? '#F7F2FF' : '#C4B8D8'}
-                fontSize={node.kind === 'core' ? '13.5' : node.kind === 'category' ? '12' : '11'}
-                fontWeight={node.kind === 'memory' ? '500' : '700'}
-                fontFamily="Space Grotesk, Inter, sans-serif"
-              >
-                {node.label.length > 26 ? `${node.label.slice(0, 24)}…` : node.label}
-              </text>
-
-              {node.kind === 'category' && (
-                <text
-                  y={node.radius + 31}
-                  textAnchor="middle"
-                  fill="#9185A5"
-                  fontSize="9.5"
-                  fontFamily="Inter, sans-serif"
-                >
-                  {node.subtitle}
-                </text>
-              )}
-            </g>
-          );
-        })}
       </svg>
 
       {/* Hover Preview Tooltip */}
@@ -340,7 +475,9 @@ export const MangroveTreeCanvas: React.FC<MangroveTreeCanvasProps> = ({
           <p className="mt-1 line-clamp-2 text-xs text-[#C4B8D8]">
             {hoveredNode.memory
               ? hoveredNode.memory.summary
-              : hoveredNode.subtitle}
+              : hoveredNode.knowledgeNode
+                ? hoveredNode.knowledgeNode.summary || hoveredNode.subtitle
+                : hoveredNode.subtitle}
           </p>
         </div>
       )}

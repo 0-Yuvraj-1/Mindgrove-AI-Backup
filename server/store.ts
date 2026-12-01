@@ -365,6 +365,8 @@ export function toWorkspaceSnapshot(
   return {
     user: toUserProfile(user),
     memories: workspace.memories.map(stripEmbedding),
+    nodes: [],
+    nodeConnections: [],
     deadlineSuggestions: workspace.deadlineSuggestions,
     tasks: workspace.tasks,
     decisions: workspace.decisions,

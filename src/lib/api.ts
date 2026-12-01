@@ -1,23 +1,58 @@
 import type {
+  DeadlineSuggestion,
+  DecisionRecord,
   DerivedAlert,
   KnowledgeCategory,
+  KnowledgeNodeRecord,
+  MemoryItem,
+  NodeConnectionRecord,
+  RelationshipType,
   SearchResultResponse,
   TaskItem,
-  TaskPriority,
   UserProfile,
   WorkspacePreferences,
   WorkspaceSnapshot,
 } from '../types/mindgrove';
+import { getFirebaseIdToken } from './firebase';
+import type { LegacyMigrationPayload } from './firestoreStore';
 
-async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'include',
-    ...options,
-    headers: {
-      ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(options?.headers || {}),
-    },
-  });
+async function requestJson<T>(
+  url: string,
+  options?: RequestInit,
+  withFirebaseAuth = false,
+  timeoutMs = 65000
+): Promise<T> {
+  const authHeader: Record<string, string> = {};
+  if (withFirebaseAuth) {
+    const token = await getFirebaseIdToken();
+    authHeader.Authorization = `Bearer ${token}`;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      credentials: 'include',
+      ...options,
+      signal: options?.signal ?? controller.signal,
+      headers: {
+        ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...authHeader,
+        ...(options?.headers || {}),
+      },
+    });
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw new Error(
+        `Request timed out after ${Math.round(timeoutMs / 1000)} seconds. Please check your connection or retry.`
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const text = await res.text();
   let data: unknown = {};
@@ -38,158 +73,239 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   return data as T;
 }
 
+function summarizeExistingMemoriesForServer(memories: MemoryItem[]) {
+  return memories.slice(0, 150).map((m) => ({
+    id: m.id,
+    title: m.title,
+    category: m.category,
+    sourceType: m.sourceType,
+    sourceLabel: m.sourceLabel,
+    summary: m.summary,
+    rawContent: m.rawContent.slice(0, 5000),
+    topics: m.topics,
+    people: m.people,
+    dates: m.dates,
+    embedding: m.embedding || [],
+    createdAt: m.createdAt,
+  }));
+}
+
+function summarizeExistingNodesForServer(nodes: KnowledgeNodeRecord[]) {
+  return nodes.slice(0, 120).map((n) => ({
+    id: n.id,
+    title: n.title,
+    summary: n.summary,
+    category: n.category,
+    tags: n.tags,
+    linkedMemoryIds: n.linkedMemoryIds,
+    sourceLabel: n.sourceLabel,
+    createdAt: n.createdAt,
+  }));
+}
+
 export const api = {
   health: () =>
     requestJson<{
       ok: boolean;
       geminiConfigured: boolean;
+      localFallbackEnabled?: boolean;
       firebaseConfigured: boolean;
+      storageConfigured?: boolean;
+      serverAttachmentsEnabled?: boolean;
       googleWorkspaceConfigured: boolean;
     }>('/api/health'),
 
-  me: () => requestJson<{ user: UserProfile }>('/api/auth/me'),
-
-  register: (payload: {
-    name: string;
-    email: string;
-    password: string;
-    seedStarterKnowledge: boolean;
-  }) =>
-    requestJson<WorkspaceSnapshot>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  login: (payload: { email: string; password: string }) =>
-    requestJson<WorkspaceSnapshot>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  logout: () =>
-    requestJson<{ ok: boolean }>('/api/auth/logout', {
-      method: 'POST',
-    }),
-
-  getWorkspace: () => requestJson<WorkspaceSnapshot>('/api/workspace'),
-
-  updateAccountName: (name: string) =>
-    requestJson<{ user: UserProfile }>('/api/account', {
-      method: 'PATCH',
-      body: JSON.stringify({ name }),
-    }),
-
-  updatePreferences: (payload: Partial<WorkspacePreferences>) =>
-    requestJson<{ preferences: WorkspacePreferences }>('/api/preferences', {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-
-  ingestText: (payload: {
+  // --- Firebase-authenticated stateless AI calls ---
+  extractTextAi: (payload: {
     title?: string;
     content: string;
     sourceLabel?: string;
     category?: KnowledgeCategory;
+    tags?: string[];
+    attachedRootIds?: string[];
+    relationshipType?: RelationshipType;
+    existingMemories: MemoryItem[];
+    existingNodes?: KnowledgeNodeRecord[];
   }) =>
     requestJson<{
-      memory: WorkspaceSnapshot['memories'][number];
-      createdSuggestions: WorkspaceSnapshot['deadlineSuggestions'];
-      snapshot: WorkspaceSnapshot;
-    }>('/api/memories/ingest-text', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+      memory: MemoryItem & { embedding?: number[] };
+      createdConnections: NodeConnectionRecord[];
+      createdSuggestions: DeadlineSuggestion[];
+    }>(
+      '/api/ai/extract-text',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          title: payload.title,
+          content: payload.content,
+          sourceLabel: payload.sourceLabel,
+          category: payload.category,
+          tags: payload.tags,
+          attachedRootIds: payload.attachedRootIds,
+          relationshipType: payload.relationshipType,
+          existingMemories: summarizeExistingMemoriesForServer(payload.existingMemories),
+          existingNodes: summarizeExistingNodesForServer(payload.existingNodes || []),
+        }),
+      },
+      true
+    ),
 
-  ingestUrl: (payload: { url: string; mode?: 'web' | 'youtube' }) =>
+  extractUrlAi: (payload: {
+    url: string;
+    mode?: 'web' | 'youtube';
+    title?: string;
+    category?: KnowledgeCategory;
+    tags?: string[];
+    attachedRootIds?: string[];
+    relationshipType?: RelationshipType;
+    existingMemories: MemoryItem[];
+    existingNodes?: KnowledgeNodeRecord[];
+  }) =>
     requestJson<{
-      memory: WorkspaceSnapshot['memories'][number];
-      createdSuggestions: WorkspaceSnapshot['deadlineSuggestions'];
-      snapshot: WorkspaceSnapshot;
-    }>('/api/memories/ingest-url', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+      memory: MemoryItem & { embedding?: number[] };
+      createdConnections: NodeConnectionRecord[];
+      createdSuggestions: DeadlineSuggestion[];
+    }>(
+      '/api/ai/extract-url',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          url: payload.url,
+          mode: payload.mode,
+          title: payload.title,
+          category: payload.category,
+          tags: payload.tags,
+          attachedRootIds: payload.attachedRootIds,
+          relationshipType: payload.relationshipType,
+          existingMemories: summarizeExistingMemoriesForServer(payload.existingMemories),
+          existingNodes: summarizeExistingNodesForServer(payload.existingNodes || []),
+        }),
+      },
+      true
+    ),
 
-  ingestFile: (file: File) => {
+  extractFileAi: (payload: {
+    file: File;
+    memoryId: string;
+    existingMemories: MemoryItem[];
+    existingNodes?: KnowledgeNodeRecord[];
+    hasClientStorage?: boolean;
+    title?: string;
+    category?: KnowledgeCategory;
+    tags?: string[];
+    attachedRootIds?: string[];
+    relationshipType?: RelationshipType;
+  }) => {
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', payload.file);
+    formData.append('memoryId', payload.memoryId);
+    formData.append('hasClientStorage', String(Boolean(payload.hasClientStorage)));
+    if (payload.title) formData.append('title', payload.title);
+    if (payload.category) formData.append('category', payload.category);
+    if (payload.tags?.length) formData.append('tags', JSON.stringify(payload.tags));
+    if (payload.attachedRootIds?.length) {
+      formData.append('attachedRootIds', JSON.stringify(payload.attachedRootIds));
+    }
+    if (payload.relationshipType) {
+      formData.append('relationshipType', payload.relationshipType);
+    }
+    formData.append(
+      'existingMemories',
+      JSON.stringify(summarizeExistingMemoriesForServer(payload.existingMemories))
+    );
+    formData.append(
+      'existingNodes',
+      JSON.stringify(summarizeExistingNodesForServer(payload.existingNodes || []))
+    );
     return requestJson<{
-      memory: WorkspaceSnapshot['memories'][number];
-      createdSuggestions: WorkspaceSnapshot['deadlineSuggestions'];
-      snapshot: WorkspaceSnapshot;
-    }>('/api/memories/ingest-file', {
-      method: 'POST',
-      body: formData,
-    });
+      memory: MemoryItem & { embedding?: number[] };
+      createdConnections: NodeConnectionRecord[];
+      createdSuggestions: DeadlineSuggestion[];
+    }>(
+      '/api/ai/extract-file',
+      {
+        method: 'POST',
+        body: formData,
+      },
+      true
+    );
   },
 
-  deleteMemory: (memoryId: string) =>
-    requestJson<WorkspaceSnapshot>(`/api/memories/${encodeURIComponent(memoryId)}`, {
-      method: 'DELETE',
-    }),
+  deleteServerAttachment: (memoryId: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/attachments/${encodeURIComponent(memoryId)}`,
+      { method: 'DELETE' },
+      true
+    ),
 
-  searchKnowledge: (query: string) =>
-    requestJson<SearchResultResponse>('/api/search', {
-      method: 'POST',
-      body: JSON.stringify({ query }),
-    }),
+  searchKnowledgeAi: (query: string, memories: MemoryItem[]) =>
+    requestJson<SearchResultResponse>(
+      '/api/ai/search',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          query,
+          memories: summarizeExistingMemoriesForServer(memories),
+        }),
+      },
+      true
+    ),
 
-  resolveDeadline: (
-    id: string,
-    payload: {
-      action: 'approve' | 'dismiss';
-      title?: string;
-      dueDate?: string | null;
-      priority?: TaskPriority;
-    }
-  ) =>
-    requestJson<WorkspaceSnapshot>(`/api/deadlines/${encodeURIComponent(id)}/resolve`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  createTask: (payload: {
-    title: string;
-    description?: string;
-    category?: KnowledgeCategory;
-    priority?: TaskPriority;
-    dueDate?: string | null;
-    sourceMemoryId?: string | null;
-  }) =>
-    requestJson<WorkspaceSnapshot>('/api/tasks', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  updateTask: (id: string, payload: Partial<TaskItem>) =>
-    requestJson<WorkspaceSnapshot>(`/api/tasks/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-
-  deleteTask: (id: string) =>
-    requestJson<WorkspaceSnapshot>(`/api/tasks/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
-
-  analyzeDecision: (payload: {
+  analyzeDecisionAi: (payload: {
     title: string;
     context: string;
     priorities: string[];
     options: string[];
     useMemories: boolean;
+    memories: MemoryItem[];
   }) =>
-    requestJson<{
-      decision: WorkspaceSnapshot['decisions'][number];
-      snapshot: WorkspaceSnapshot;
-    }>('/api/decisions/analyze', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    requestJson<{ decision: DecisionRecord }>(
+      '/api/ai/decision',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          title: payload.title,
+          context: payload.context,
+          priorities: payload.priorities,
+          options: payload.options,
+          useMemories: payload.useMemories,
+          memories: summarizeExistingMemoriesForServer(payload.memories),
+        }),
+      },
+      true
+    ),
 
-  deleteDecision: (id: string) =>
-    requestJson<WorkspaceSnapshot>(`/api/decisions/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
+  // --- Non-destructive Legacy Migration Exports ---
+  exportLegacyByVerifiedEmail: () =>
+    requestJson<{ found: boolean; workspace: LegacyMigrationPayload | null }>(
+      '/api/migration/export-by-verified-email',
+      { method: 'POST' },
+      true
+    ),
+
+  exportLegacyWithCredentials: (payload: { email: string; password: string }) =>
+    requestJson<{ found: boolean; workspace: LegacyMigrationPayload | null }>(
+      '/api/migration/export-local',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      true
+    ),
+
+  // --- Legacy compatibility helpers ---
+  me: () => requestJson<{ user: UserProfile }>('/api/auth/me'),
+  logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  getWorkspace: () => requestJson<WorkspaceSnapshot>('/api/workspace'),
+  updateAccountName: (name: string) =>
+    requestJson<{ user: UserProfile }>('/api/account', {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  updatePreferences: (payload: Partial<WorkspacePreferences>) =>
+    requestJson<{ preferences: WorkspacePreferences }>('/api/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     }),
 };
 

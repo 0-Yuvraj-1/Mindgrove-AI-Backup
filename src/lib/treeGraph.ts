@@ -1,11 +1,14 @@
 import {
   KNOWLEDGE_CATEGORIES,
   type KnowledgeCategory,
+  type KnowledgeNodeRecord,
   type MemoryItem,
+  type NodeConnectionRecord,
+  type RelationshipType,
   type TaskItem,
 } from '../types/mindgrove';
 
-export type TreeNodeKind = 'core' | 'category' | 'memory' | 'root-topic';
+export type TreeNodeKind = 'core' | 'category' | 'memory' | 'knowledge-node';
 
 export interface GraphNode {
   id: string;
@@ -18,6 +21,7 @@ export interface GraphNode {
   radius: number;
   accentColor: string;
   memory?: MemoryItem;
+  knowledgeNode?: KnowledgeNodeRecord;
   memoryCount?: number;
   linkedTaskCount?: number;
   parentId: string | null;
@@ -25,13 +29,16 @@ export interface GraphNode {
 
 export interface GraphEdge {
   id: string;
+  connectionId?: string;
   fromId: string;
   toId: string;
   kind: 'trunk' | 'branch' | 'root-link';
   pathD: string;
   color: string;
   label?: string;
+  relationshipType?: RelationshipType;
   score?: number;
+  isAiGenerated?: boolean;
 }
 
 export interface MangroveGraph {
@@ -103,7 +110,9 @@ export function buildMangroveGraph(
   options: {
     collapsedCategories: Set<KnowledgeCategory>;
     activeCategoryFilter: KnowledgeCategory | 'All';
-  }
+  },
+  customNodes: KnowledgeNodeRecord[] = [],
+  nodeConnections: NodeConnectionRecord[] = []
 ): MangroveGraph {
   const width = 1400;
   const height = 960;
@@ -113,11 +122,13 @@ export function buildMangroveGraph(
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
 
+  const totalLeafCount = memories.length + customNodes.length;
+
   const coreNode: GraphNode = {
     id: 'core',
     kind: 'core',
     label: 'Mindgrove Core',
-    subtitle: `${memories.length} memor${memories.length === 1 ? 'y' : 'ies'} rooted`,
+    subtitle: `${totalLeafCount} node${totalLeafCount === 1 ? '' : 's'} rooted`,
     category: 'Core',
     x: centerX,
     y: centerY,
@@ -137,7 +148,13 @@ export function buildMangroveGraph(
     }
   }
 
-  const visibleMemoryIds = new Set<string>();
+  const connectionDegree = new Map<string, number>();
+  for (const conn of nodeConnections) {
+    connectionDegree.set(conn.fromNodeId, (connectionDegree.get(conn.fromNodeId) || 0) + 1);
+    connectionDegree.set(conn.toNodeId, (connectionDegree.get(conn.toNodeId) || 0) + 1);
+  }
+
+  const visibleLeafIds = new Set<string>();
 
   KNOWLEDGE_CATEGORIES.forEach((category, catIdx) => {
     if (
@@ -148,8 +165,11 @@ export function buildMangroveGraph(
     }
 
     const catMemories = memories.filter((m) => m.category === category);
+    const catCustom = customNodes.filter((n) => n.category === category);
+    const totalCatItems = catMemories.length + catCustom.length;
+
     const angleRad = (CATEGORY_ANGLES_DEG[category] * Math.PI) / 180;
-    const baseDist = catMemories.length > 0 ? 225 : 175;
+    const baseDist = totalCatItems > 0 ? 225 : 175;
     const catX = centerX + Math.cos(angleRad) * baseDist;
     const catY = centerY + Math.sin(angleRad) * baseDist * 0.84;
     const catId = `cat:${category}`;
@@ -160,15 +180,15 @@ export function buildMangroveGraph(
       kind: 'category',
       label: category,
       subtitle:
-        catMemories.length > 0
-          ? `${catMemories.length} memor${catMemories.length === 1 ? 'y' : 'ies'}`
+        totalCatItems > 0
+          ? `${totalCatItems} node${totalCatItems === 1 ? '' : 's'}`
           : 'Ready for memories',
       category,
       x: catX,
       y: catY,
-      radius: catMemories.length > 0 ? 23 : 15,
+      radius: totalCatItems > 0 ? 23 : 15,
       accentColor: color,
-      memoryCount: catMemories.length,
+      memoryCount: totalCatItems,
       parentId: 'core',
     });
 
@@ -192,56 +212,126 @@ export function buildMangroveGraph(
       return;
     }
 
-    const count = catMemories.length;
-    const spreadRad = Math.min(1.25, 0.42 + count * 0.17);
+    const combinedItems: Array<
+      | { kind: 'memory'; item: MemoryItem }
+      | { kind: 'knowledge-node'; item: KnowledgeNodeRecord }
+    > = [
+      ...catMemories.map((item) => ({ kind: 'memory' as const, item })),
+      ...catCustom.map((item) => ({ kind: 'knowledge-node' as const, item })),
+    ];
 
-    catMemories.forEach((memory, idx) => {
+    const count = combinedItems.length;
+    const spreadRad = Math.min(1.28, 0.42 + count * 0.17);
+
+    combinedItems.forEach((entry, idx) => {
       const offsetRatio = count === 1 ? 0 : idx / (count - 1) - 0.5;
       const leafAngle = angleRad + offsetRatio * spreadRad;
       const ringOffset = (idx % 2) * 38 + Math.floor(idx / 3) * 32;
       const leafDist = 148 + ringOffset;
 
-      const memX = Math.max(96, Math.min(width - 96, catX + Math.cos(leafAngle) * leafDist));
-      const memY = Math.max(88, Math.min(height - 88, catY + Math.sin(leafAngle) * leafDist * 0.9));
-      const linkedTaskCount = taskCountByMemory.get(memory.id) || 0;
+      const leafX = Math.max(96, Math.min(width - 96, catX + Math.cos(leafAngle) * leafDist));
+      const leafY = Math.max(
+        88,
+        Math.min(height - 88, catY + Math.sin(leafAngle) * leafDist * 0.9)
+      );
 
-      visibleMemoryIds.add(memory.id);
-      nodes.push({
-        id: memory.id,
-        kind: 'memory',
-        label: memory.title,
-        subtitle: memory.sourceLabel,
-        category,
-        x: memX,
-        y: memY,
-        radius: 14 + Math.min(6, memory.connections.length * 1.5),
-        accentColor: color,
-        memory,
-        linkedTaskCount,
-        parentId: catId,
-      });
+      if (entry.kind === 'memory') {
+        const memory = entry.item;
+        const linkedTaskCount = taskCountByMemory.get(memory.id) || 0;
+        const deg = connectionDegree.get(memory.id) ?? memory.connections.length;
 
-      edges.push({
-        id: `edge_${catId}_${memory.id}`,
-        fromId: catId,
-        toId: memory.id,
-        kind: 'branch',
-        pathD: organicCurve(catX, catY, memX, memY, idx % 2 === 0 ? -1 : 1, 6),
-        color,
-      });
+        visibleLeafIds.add(memory.id);
+        nodes.push({
+          id: memory.id,
+          kind: 'memory',
+          label: memory.title,
+          subtitle: memory.sourceLabel,
+          category,
+          x: leafX,
+          y: leafY,
+          radius: 14 + Math.min(6, deg * 1.5),
+          accentColor: color,
+          memory,
+          linkedTaskCount,
+          parentId: catId,
+        });
+
+        edges.push({
+          id: `edge_${catId}_${memory.id}`,
+          fromId: catId,
+          toId: memory.id,
+          kind: 'branch',
+          pathD: organicCurve(catX, catY, leafX, leafY, idx % 2 === 0 ? -1 : 1, 6),
+          color,
+        });
+      } else {
+        const kNode = entry.item;
+        const deg = connectionDegree.get(kNode.id) || 0;
+
+        visibleLeafIds.add(kNode.id);
+        nodes.push({
+          id: kNode.id,
+          kind: 'knowledge-node',
+          label: kNode.title,
+          subtitle: kNode.sourceLabel || 'Knowledge Node',
+          category,
+          x: leafX,
+          y: leafY,
+          radius: 15 + Math.min(6, deg * 1.5),
+          accentColor: color,
+          knowledgeNode: kNode,
+          parentId: catId,
+        });
+
+        edges.push({
+          id: `edge_${catId}_${kNode.id}`,
+          fromId: catId,
+          toId: kNode.id,
+          kind: 'branch',
+          pathD: organicCurve(catX, catY, leafX, leafY, idx % 2 === 0 ? -1 : 1, 6),
+          color,
+        });
+      }
     });
   });
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const seenCrossLinks = new Set<string>();
 
+  // First add explicit persisted nodeConnections (covers user-authored + AI connections)
+  for (const conn of nodeConnections) {
+    if (!visibleLeafIds.has(conn.fromNodeId) || !visibleLeafIds.has(conn.toNodeId)) continue;
+    const sourceNode = nodeMap.get(conn.fromNodeId);
+    const targetNode = nodeMap.get(conn.toNodeId);
+    if (!sourceNode || !targetNode) continue;
+
+    const pairKey = [conn.fromNodeId, conn.toNodeId].sort().join('::');
+    if (seenCrossLinks.has(pairKey)) continue;
+    seenCrossLinks.add(pairKey);
+
+    edges.push({
+      id: `root_${conn.id}`,
+      connectionId: conn.id,
+      fromId: conn.fromNodeId,
+      toId: conn.toNodeId,
+      kind: 'root-link',
+      pathD: organicCurve(sourceNode.x, sourceNode.y, targetNode.x, targetNode.y, 1, 22),
+      color: '#45DDF5',
+      label: conn.reason || conn.relationshipType,
+      relationshipType: conn.relationshipType,
+      score: conn.score,
+      isAiGenerated: conn.isAiGenerated,
+    });
+  }
+
+  // Fallback for any memory.connections not yet represented in nodeConnections
   for (const memory of memories) {
-    if (!visibleMemoryIds.has(memory.id)) continue;
+    if (!visibleLeafIds.has(memory.id)) continue;
     const sourceNode = nodeMap.get(memory.id);
     if (!sourceNode) continue;
 
     for (const conn of memory.connections) {
-      if (!visibleMemoryIds.has(conn.targetMemoryId)) continue;
+      if (!visibleLeafIds.has(conn.targetMemoryId)) continue;
       const targetNode = nodeMap.get(conn.targetMemoryId);
       if (!targetNode) continue;
 
@@ -257,7 +347,9 @@ export function buildMangroveGraph(
         pathD: organicCurve(sourceNode.x, sourceNode.y, targetNode.x, targetNode.y, 1, 22),
         color: '#45DDF5',
         label: conn.reason,
+        relationshipType: conn.relationshipType || 'Related to',
         score: conn.score,
+        isAiGenerated: true,
       });
     }
   }

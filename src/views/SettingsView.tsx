@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, LogOut, Save, Settings } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Cloud, Download, LogOut, Save, Settings } from 'lucide-react';
 import { useMindgrove } from '../context/MindgroveContext';
 import { formatShortDate } from '../lib/api';
 
@@ -9,8 +9,10 @@ export const SettingsView: React.FC = () => {
     workspace,
     updateAccountName,
     updatePreferences,
+    migrateLegacyLocalAccount,
     logout,
     geminiConfigured,
+    storageConfigured,
   } = useMindgrove();
 
   const [name, setName] = useState(user?.name || '');
@@ -20,12 +22,25 @@ export const SettingsView: React.FC = () => {
   const [savingName, setSavingName] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
 
+  const [legacyEmail, setLegacyEmail] = useState('');
+  const [legacyPassword, setLegacyPassword] = useState('');
+  const [migrating, setMigrating] = useState(false);
+  const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user?.name) setName(user.name);
+  }, [user?.name]);
+
+  useEffect(() => {
+    if (workspace?.preferences.notifications.approachingWindowHours) {
+      setWindowHours(workspace.preferences.notifications.approachingWindowHours);
+    }
+  }, [workspace?.preferences.notifications.approachingWindowHours]);
+
   if (!user || !workspace) return null;
 
-  const totalConnections = workspace.memories.reduce(
-    (sum, m) => sum + m.connections.length,
-    0
-  );
+  const totalConnections = workspace.nodeConnections.length;
 
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,6 +68,28 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const handleMigrateLegacy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMigrationError(null);
+    setMigrationMessage(null);
+    setMigrating(true);
+    try {
+      const result = await migrateLegacyLocalAccount(legacyEmail, legacyPassword);
+      setMigrationMessage(
+        result.importedCount > 0
+          ? `Successfully migrated ${result.importedCount} record(s) into Cloud Firestore without duplicates.`
+          : 'No new items needed migration—all records are already synced.'
+      );
+      setLegacyPassword('');
+    } catch (err) {
+      setMigrationError(
+        err instanceof Error ? err.message : 'Unable to import legacy local account.'
+      );
+    } finally {
+      setMigrating(false);
+    }
+  };
+
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(workspace, null, 2)], {
       type: 'application/json',
@@ -70,23 +107,22 @@ export const SettingsView: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-[#F7F2FF] sm:text-3xl">Settings & Account</h1>
         <p className="mt-1 text-sm text-[#C4B8D8]">
-          Manage your profile, alert timing window, and personal knowledge workspace backup.
+          Manage your profile, alert timing window, Cloud sync, and personal knowledge workspace
+          backup.
         </p>
       </div>
 
       {/* Workspace Summary */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="mg-glass rounded-2xl p-4">
-          <div className="text-xs text-[#9185A5]">Memories</div>
+          <div className="text-xs text-[#9185A5]">Memories & Nodes</div>
           <div className="mt-1 text-2xl font-bold text-[#F7F2FF]">
-            {workspace.memories.length}
+            {workspace.memories.length + workspace.nodes.length}
           </div>
         </div>
         <div className="mg-glass rounded-2xl p-4">
           <div className="text-xs text-[#9185A5]">Root Links</div>
-          <div className="mt-1 text-2xl font-bold text-[#45DDF5]">
-            {Math.round(totalConnections / 2)}
-          </div>
+          <div className="mt-1 text-2xl font-bold text-[#45DDF5]">{totalConnections}</div>
         </div>
         <div className="mg-glass rounded-2xl p-4">
           <div className="text-xs text-[#9185A5]">Tasks</div>
@@ -110,7 +146,7 @@ export const SettingsView: React.FC = () => {
             Account Profile
           </div>
           <div>
-            <label className="mb-1 block text-xs text-[#9185A5]">Email</label>
+            <label className="mb-1 block text-xs text-[#9185A5]">Account Email</label>
             <input
               type="text"
               disabled
@@ -129,11 +165,19 @@ export const SettingsView: React.FC = () => {
               className="w-full rounded-xl border border-[#755B91]/40 bg-[#100B1C] px-3.5 py-2 text-sm text-[#F7F2FF] outline-none focus:border-[#45DDF5]"
             />
           </div>
-          <div className="text-xs text-[#9185A5]">
-            Member since {formatShortDate(user.createdAt)} · AI Engine:{' '}
-            <span className={geminiConfigured ? 'text-[#55D6A5]' : 'text-[#FFC66D]'}>
-              {geminiConfigured ? 'Connected (Server-side Gemini)' : 'Needs GEMINI_API_KEY'}
-            </span>
+          <div className="space-y-1 text-xs text-[#9185A5]">
+            <div>
+              Member since {formatShortDate(user.createdAt)} · AI Engine:{' '}
+              <span className={geminiConfigured ? 'text-[#55D6A5]' : 'text-[#FFC66D]'}>
+                {geminiConfigured ? 'Connected (Server-side Gemini)' : 'Needs GEMINI_API_KEY'}
+              </span>
+            </div>
+            <div>
+              Cloud Persistence:{' '}
+              <span className="text-[#55D6A5]">
+                Firestore Active{storageConfigured ? ' · Storage Bucket Configured' : ''}
+              </span>
+            </div>
           </div>
           <button
             type="submit"
@@ -193,6 +237,63 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Legacy Local Migration */}
+      <form onSubmit={handleMigrateLegacy} className="mg-glass space-y-4 rounded-3xl p-6">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#C084FC]">
+            <Cloud className="h-4 w-4" />
+            Legacy Local Account Migration
+          </div>
+          {user.migratedFromLocal && (
+            <span className="rounded-full border border-[#55D6A5]/35 bg-[#55D6A5]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#55D6A5]">
+              Migrated
+            </span>
+          )}
+        </div>
+        <p className="text-xs leading-relaxed text-[#C4B8D8]">
+          If you created memories, tasks, or decisions under an earlier local Mindgrove account
+          with a different email address, enter those credentials below to copy them safely into
+          your Cloud Firestore workspace without creating duplicates or deleting local data.
+        </p>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <input
+            type="email"
+            required
+            value={legacyEmail}
+            onChange={(e) => setLegacyEmail(e.target.value)}
+            placeholder="Legacy account email"
+            className="rounded-xl border border-[#755B91]/40 bg-[#100B1C] px-3.5 py-2 text-xs text-[#F7F2FF] placeholder-[#9185A5]/60 outline-none focus:border-[#45DDF5]"
+          />
+          <input
+            type="password"
+            required
+            value={legacyPassword}
+            onChange={(e) => setLegacyPassword(e.target.value)}
+            placeholder="Legacy account password"
+            className="rounded-xl border border-[#755B91]/40 bg-[#100B1C] px-3.5 py-2 text-xs text-[#F7F2FF] placeholder-[#9185A5]/60 outline-none focus:border-[#45DDF5]"
+          />
+          <button
+            type="submit"
+            disabled={migrating}
+            className="rounded-xl border border-[#C084FC]/45 bg-[#211831] px-4 py-2 text-xs font-semibold text-[#F7F2FF] transition hover:border-[#45DDF5] disabled:opacity-60"
+          >
+            {migrating ? 'Migrating...' : 'Import Local Workspace'}
+          </button>
+        </div>
+
+        {migrationMessage && (
+          <div className="rounded-xl border border-[#55D6A5]/35 bg-[#55D6A5]/10 px-3.5 py-2 text-xs text-[#55D6A5]">
+            {migrationMessage}
+          </div>
+        )}
+        {migrationError && (
+          <div className="rounded-xl border border-[#FF5C7A]/35 bg-[#FF5C7A]/10 px-3.5 py-2 text-xs text-[#FF5C7A]">
+            {migrationError}
+          </div>
+        )}
+      </form>
     </div>
   );
 };

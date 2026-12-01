@@ -151,6 +151,46 @@
   }
 }
 
+/* Subtle organic Living Mangrove Tree animations */
+@keyframes mg-tree-sway {
+  0%,
+  100% {
+    transform: rotate(-0.55deg);
+  }
+  50% {
+    transform: rotate(0.55deg);
+  }
+}
+
+@keyframes mg-root-pulse {
+  0% {
+    stroke-dashoffset: 260;
+    opacity: 0.15;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  75% {
+    opacity: 0.75;
+  }
+  100% {
+    stroke-dashoffset: -40;
+    opacity: 0.15;
+  }
+}
+
+@keyframes mg-aura-pulse {
+  0%,
+  100% {
+    opacity: 0.24;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.48;
+    transform: scale(1.06);
+  }
+}
+
 .animate-mindgrove-breathe {
   animation: mindgrove-breathe 5.2s ease-in-out infinite;
 }
@@ -182,6 +222,35 @@
   animation: mindgrove-node-arrive 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.mg-canopy-sway {
+  transform-box: view-box;
+  transform-origin: 700px 480px;
+  animation: mg-tree-sway 14s ease-in-out infinite;
+}
+
+.mg-branch-pulse {
+  stroke-dasharray: 42 218;
+  animation: mg-root-pulse 5.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mg-branch-pulse-alt {
+  stroke-dasharray: 36 224;
+  animation: mg-root-pulse 6.6s cubic-bezier(0.4, 0, 0.2, 1) 1.6s infinite;
+}
+
+.mg-aura-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mg-aura-pulse 4.4s ease-in-out infinite;
+}
+
+.mg-tree-paused .mg-canopy-sway,
+.mg-tree-paused .mg-branch-pulse,
+.mg-tree-paused .mg-branch-pulse-alt,
+.mg-tree-paused .mg-aura-breathe {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-mindgrove-breathe,
   .animate-mindgrove-chip,
@@ -189,6 +258,10 @@
   .animate-mindgrove-flow-delayed-1,
   .animate-mindgrove-flow-delayed-2,
   .animate-node-arrive,
+  .mg-canopy-sway,
+  .mg-branch-pulse,
+  .mg-branch-pulse-alt,
+  .mg-aura-breathe,
   .animate-pulse,
   .animate-ping,
   .animate-spin {

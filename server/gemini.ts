@@ -5,6 +5,11 @@ import {
   type KnowledgeCategory,
   type SearchCitation,
 } from '../src/types/mindgrove.ts';
+import {
+  analyzeDecisionLocally,
+  analyzeLocally,
+  answerKnowledgeQueryLocally,
+} from './localAnalyzer.ts';
 import type { StoredMemoryRecord } from './store.ts';
 
 export class GeminiUnavailableError extends Error {
@@ -13,6 +18,33 @@ export class GeminiUnavailableError extends Error {
     super(message);
     this.statusCode = statusCode;
   }
+}
+
+const GEMINI_REQUEST_TIMEOUT_MS = 45000;
+
+async function withTimeout<T>(promise: Promise<T>, label: string, ms = GEMINI_REQUEST_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new GeminiUnavailableError(
+              `${label} timed out after ${Math.round(ms / 1000)} seconds. Please retry.`,
+              504
+            )
+          );
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function isGeminiConfigured(): boolean {
+  return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
 function getAiClient(): GoogleGenAI {
@@ -62,11 +94,16 @@ export interface ExtractedMemoryAnalysis {
 
 export async function analyzeAndExtractMemory(input: {
   sourceLabel: string;
-  sourceType: 'pdf' | 'txt' | 'note' | 'image' | 'url' | 'youtube';
+  sourceType: 'pdf' | 'txt' | 'docx' | 'note' | 'image' | 'url' | 'youtube';
   textContent?: string;
   inlineFile?: { mimeType: string; base64Data: string };
+  explicitTitle?: string;
+  overrideCategory?: KnowledgeCategory;
   referenceDateIso: string;
 }): Promise<ExtractedMemoryAnalysis> {
+  if (!isGeminiConfigured()) {
+    return analyzeLocally(input);
+  }
   const ai = getAiClient();
 
   const promptText = [
@@ -100,9 +137,10 @@ export async function analyzeAndExtractMemory(input: {
   }
   parts.push({ text: promptText });
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: { parts },
+  const response = await withTimeout(
+    ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: { parts },
     config: {
       systemInstruction:
         'You are the Mindgrove Knowledge Extraction Engine. Return strictly factual JSON grounded only in the provided source.',
@@ -146,7 +184,9 @@ export async function analyzeAndExtractMemory(input: {
         ],
       },
     },
-  });
+  }),
+    'Gemini document analysis'
+  );
 
   const rawJson = (response.text ?? '{}').trim();
   const parsed = JSON.parse(rawJson) as {
@@ -175,8 +215,8 @@ export async function analyzeAndExtractMemory(input: {
   };
 
   return {
-    title: (parsed.title || input.sourceLabel).trim().slice(0, 140),
-    category: normalizeCategory(parsed.category),
+    title: (input.explicitTitle?.trim() || parsed.title || input.sourceLabel).trim().slice(0, 140),
+    category: input.overrideCategory || normalizeCategory(parsed.category),
     summary: (parsed.summary || 'Extracted knowledge memory.').trim().slice(0, 1200),
     extractedText: (parsed.extractedText || input.textContent || '').trim().slice(0, 40000),
     topics: Array.isArray(parsed.topics)
@@ -210,13 +250,18 @@ export async function analyzeAndExtractMemory(input: {
 }
 
 export async function embedText(text: string): Promise<number[]> {
+  if (!isGeminiConfigured()) return [];
   const ai = getAiClient();
   const normalized = text.trim().slice(0, 12000);
   if (!normalized) return [];
-  const result = await ai.models.embedContent({
-    model: 'gemini-embedding-2',
-    contents: normalized,
-  });
+  const result = await withTimeout(
+    ai.models.embedContent({
+      model: 'gemini-embedding-2',
+      contents: normalized,
+    }),
+    'Gemini embedding generation',
+    25000
+  );
   return result.embeddings?.[0]?.values ?? [];
 }
 
@@ -237,6 +282,10 @@ export async function answerKnowledgeQuery(
     };
   }
 
+  if (!isGeminiConfigured()) {
+    return answerKnowledgeQueryLocally(query, candidates);
+  }
+
   const ai = getAiClient();
   const contextPayload = candidates.map(({ memory, score }) => ({
     memoryId: memory.id,
@@ -251,9 +300,10 @@ export async function answerKnowledgeQuery(
     excerpt: memory.rawContent.slice(0, 2600),
   }));
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: `User question: "${query}"\n\nRetrieved memories:\n${JSON.stringify(contextPayload, null, 2)}`,
+  const response = await withTimeout(
+    ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `User question: "${query}"\n\nRetrieved memories:\n${JSON.stringify(contextPayload, null, 2)}`,
     config: {
       systemInstruction:
         'You are Mindgrove Semantic RAG Assistant. Answer ONLY using the provided Retrieved memories. ' +
@@ -280,7 +330,9 @@ export async function answerKnowledgeQuery(
         required: ['found', 'answer', 'citations'],
       },
     },
-  });
+  }),
+    'Gemini knowledge query'
+  );
 
   const parsed = JSON.parse((response.text ?? '{}').trim()) as {
     found?: boolean;
@@ -328,6 +380,9 @@ export async function analyzeDecisionWithGemini(
   optionBreakdown: DecisionOptionAnalysis[];
   uncertaintiesAndTradeoffs: string[];
 }> {
+  if (!isGeminiConfigured()) {
+    return analyzeDecisionLocally(input, contextMemories);
+  }
   const ai = getAiClient();
 
   const memoryContext = contextMemories.map((m) => ({
@@ -337,9 +392,10 @@ export async function analyzeDecisionWithGemini(
     excerpt: m.rawContent.slice(0, 900),
   }));
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: JSON.stringify(
+  const response = await withTimeout(
+    ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: JSON.stringify(
       {
         decisionTitle: input.title,
         backgroundContext: input.context,
@@ -387,7 +443,9 @@ export async function analyzeDecisionWithGemini(
         ],
       },
     },
-  });
+  }),
+    'Gemini decision analysis'
+  );
 
   const parsed = JSON.parse((response.text ?? '{}').trim()) as {
     recommendedOption?: string;

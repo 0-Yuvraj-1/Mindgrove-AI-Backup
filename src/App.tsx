@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { ConfirmModal } from './components/ConfirmModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { SourceViewerModal } from './components/SourceViewerModal';
 import { WorkspaceShell } from './components/WorkspaceShell';
@@ -70,9 +71,11 @@ const ActiveWorkspace: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <MindgroveProvider>
-      <ActiveWorkspace />
-    </MindgroveProvider>
+    <ErrorBoundary>
+      <MindgroveProvider>
+        <ActiveWorkspace />
+      </MindgroveProvider>
+    </ErrorBoundary>
   );
 };
 

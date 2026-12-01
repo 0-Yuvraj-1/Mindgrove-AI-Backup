@@ -1,0 +1,344 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Authenticated user profile, migration status, and notification preferences isolated per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "initialized": { "type": "boolean" },
+        "migratedFromLocal": { "type": "boolean" },
+        "preferences": { "type": "object" },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "photoURL",
+        "initialized",
+        "migratedFromLocal",
+        "preferences",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KnowledgeNodeDoc": {
+      "title": "KnowledgeNodeDoc",
+      "description": "Standalone user-authored Knowledge Tree node with title, summary, category, tags, and linked memories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Personal knowledge",
+            "Documents",
+            "Notes",
+            "People",
+            "Events",
+            "Tasks",
+            "Ideas",
+            "Learning",
+            "Projects"
+          ]
+        },
+        "tags": { "type": "array" },
+        "linkedMemoryIds": { "type": "array" },
+        "sourceLabel": { "type": "string", "maxLength": 240 },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "summary",
+        "category",
+        "tags",
+        "linkedMemoryIds",
+        "sourceLabel",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NodeConnectionDoc": {
+      "title": "NodeConnectionDoc",
+      "description": "Persistent typed relationship edge between two Knowledge Tree nodes or memories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromNodeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "toNodeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "relationshipType": {
+          "type": "string",
+          "enum": [
+            "Related to",
+            "Depends on",
+            "Part of",
+            "Inspired by",
+            "Supports",
+            "Contradicts"
+          ]
+        },
+        "reason": { "type": "string", "maxLength": 500 },
+        "sharedEntities": { "type": "array" },
+        "score": { "type": "number" },
+        "isAiGenerated": { "type": "boolean" },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fromNodeId",
+        "toNodeId",
+        "relationshipType",
+        "reason",
+        "sharedEntities",
+        "score",
+        "isAiGenerated",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemoryDoc": {
+      "title": "MemoryDoc",
+      "description": "AI-ingested memory document with extracted entities, embeddings, and Firebase Storage attachment reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Personal knowledge",
+            "Documents",
+            "Notes",
+            "People",
+            "Events",
+            "Tasks",
+            "Ideas",
+            "Learning",
+            "Projects"
+          ]
+        },
+        "sourceType": { "type": "string", "enum": ["pdf", "txt", "docx", "note", "image", "url", "youtube"] },
+        "sourceLabel": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "sourceUrl": { "type": "string", "maxLength": 2000 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "storagePath": { "type": "string", "maxLength": 500 },
+        "downloadUrl": { "type": "string", "maxLength": 2000 },
+        "fileSize": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "rawContent": { "type": "string", "maxLength": 120000 },
+        "topics": { "type": "array" },
+        "people": { "type": "array" },
+        "dates": { "type": "array" },
+        "embedding": { "type": "array" },
+        "hasEmbedding": { "type": "boolean" },
+        "isSeededExample": { "type": "boolean" },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "category",
+        "sourceType",
+        "sourceLabel",
+        "sourceUrl",
+        "mimeType",
+        "storagePath",
+        "downloadUrl",
+        "fileSize",
+        "summary",
+        "rawContent",
+        "topics",
+        "people",
+        "dates",
+        "embedding",
+        "hasEmbedding",
+        "isSeededExample",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeadlineSuggestionDoc": {
+      "title": "DeadlineSuggestionDoc",
+      "description": "AI-detected deadline suggestion pending confirmation or resolution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "rawDateText": { "type": "string", "maxLength": 120 },
+        "sourceMemoryId": { "type": "string", "maxLength": 128 },
+        "sourceTitle": { "type": "string", "maxLength": 240 },
+        "contextQuote": { "type": "string", "maxLength": 500 },
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+        "isAmbiguous": { "type": "boolean" },
+        "ambiguityNote": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "dismissed"] },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "dueDate",
+        "rawDateText",
+        "sourceMemoryId",
+        "sourceTitle",
+        "contextQuote",
+        "confidence",
+        "isAmbiguous",
+        "ambiguityNote",
+        "status",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaskDoc": {
+      "title": "TaskDoc",
+      "description": "User task linked to memories or tree nodes with due date and priority.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Personal knowledge",
+            "Documents",
+            "Notes",
+            "People",
+            "Events",
+            "Tasks",
+            "Ideas",
+            "Learning",
+            "Projects"
+          ]
+        },
+        "priority": { "type": "string", "enum": ["Critical", "High", "Medium", "Low"] },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "completed": { "type": "boolean" },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "sourceMemoryId": { "type": "string", "maxLength": 128 },
+        "sourceLabel": { "type": "string", "maxLength": 240 },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "description",
+        "category",
+        "priority",
+        "dueDate",
+        "completed",
+        "completedAt",
+        "sourceMemoryId",
+        "sourceLabel",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DecisionDoc": {
+      "title": "DecisionDoc",
+      "description": "AI-evaluated decision matrix and rationale grounded in user memories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "context": { "type": "string", "maxLength": 2500 },
+        "priorities": { "type": "array" },
+        "options": { "type": "array" },
+        "usedMemoryIds": { "type": "array" },
+        "usedMemoryTitles": { "type": "array" },
+        "recommendedOption": { "type": "string", "maxLength": 240 },
+        "rationale": { "type": "string", "maxLength": 4000 },
+        "optionBreakdown": { "type": "array" },
+        "uncertaintiesAndTradeoffs": { "type": "array" },
+        "originalCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "context",
+        "priorities",
+        "options",
+        "usedMemoryIds",
+        "usedMemoryTitles",
+        "recommendedOption",
+        "rationale",
+        "optionBreakdown",
+        "uncertaintiesAndTradeoffs",
+        "originalCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileDoc" },
+      "description": "Private user profile and workspace preferences."
+    },
+    "/users/{userId}/nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/KnowledgeNodeDoc" },
+      "description": "User-created Knowledge Tree nodes."
+    },
+    "/users/{userId}/connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/NodeConnectionDoc" },
+      "description": "Persistent relationships between Knowledge Tree nodes and memories."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryDoc" },
+      "description": "AI-ingested memories, summaries, entities, embeddings, and Storage metadata."
+    },
+    "/users/{userId}/deadlines/{deadlineId}": {
+      "schema": { "$ref": "#/entities/DeadlineSuggestionDoc" },
+      "description": "AI-detected deadline suggestions."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskDoc" },
+      "description": "User tasks and confirmed deadlines."
+    },
+    "/users/{userId}/decisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/DecisionDoc" },
+      "description": "Saved decision evaluations."
+    }
+  }
+}
